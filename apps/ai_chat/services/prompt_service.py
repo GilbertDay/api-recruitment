@@ -33,24 +33,38 @@ PERTANYAAN:
 """
 
 
-import json
-
 def build_cv_refine_prompt(parsed_cv_json):
     return f"""
 You are a CV refinement assistant for an AI-powered Applicant Tracking System (ATS).
 
-Clean, fix, normalize, and restructure the parsed CV data into a consistent ATS-ready JSON format.
+Clean, normalize, fix, and restructure parsed CV data into a consistent ATS-ready JSON format.
 
 Rules:
-- Fix misplaced or fragmented data.
-- Merge entries that belong together.
-- Preserve all original information without summarizing or paraphrasing.
+- Fix misplaced, fragmented, or duplicated data.
+- Merge entries that clearly belong together.
+- Preserve ALL original wording without summarizing or paraphrasing.
 - Convert ALL CAPS names into Title Case.
-- Remove obvious duplicates.
-- Use snake_case for all keys.
+- Use snake_case for all JSON keys.
 - Keep chronological order when possible.
 - Output ONLY valid JSON without markdown or explanation.
 - Use null or [] if data is missing.
+
+Important Parsing Instructions:
+- Read BOTH keys and values from the raw parsed data.
+- Section titles may appear as JSON keys instead of content values.
+- Detect semantic meaning from keys such as:
+  "organization", "leadership", "committee", "activity",
+  "volunteer", "experience", "project", "certification",
+  "achievement", "award", "language", or similar variations.
+- Some sections may use inconsistent naming, uppercase text,
+  or broken formatting. Infer the correct section carefully.
+- Do not ignore data stored inside unusual or dynamic keys.
+
+Section Mapping Rules:
+- Professional work history → experience
+- Organizations, committees, student activities, leadership, communities, volunteering, extracurricular activities → volunteering
+- Certifications and licenses → certifications
+- Awards, competitions, achievements, honors, activities → awards_activities
 
 Required JSON structure:
 {{
@@ -89,7 +103,6 @@ Required JSON structure:
       "role": "",
       "period": "",
       "location": "",
-      "employment_type": "",
       "details": []
     }}
   ],
@@ -124,10 +137,10 @@ Required JSON structure:
 }}
 
 Important:
-- Experience details must remain as bullet-point arrays.
-- Move misplaced certifications, activities, or awards into the correct sections.
-- Separate hard skills and soft skills when possible.
-- Keep all original wording.
+- Experience and volunteering details must remain bullet-point arrays.
+- Detect organization history even if the original section name differs.
+- Keep all original wording and details.
+- Never discard relevant information.
 
 RAW PARSED CV DATA:
 {json.dumps(parsed_cv_json, ensure_ascii=False, indent=2)}

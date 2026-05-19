@@ -287,11 +287,8 @@ class CVParserService:
     def _build_structured_data(self, data: dict) -> dict:
         """
         Bangun output JSON. Key = header asli dari PDF (snake_case).
-        Parser otomatis memilih format parsing berdasarkan isi konten:
-        - Ada date range → parse sebagai experience-style entries
-        - Ada degree keyword → parse sebagai education-style entries
-        - Ada ":" di items → parse sebagai categorized skills
-        - Default → parse sebagai list
+        Sesuai request: Tidak melakukan ekstraksi struktur kompleks (experience/education).
+        Hanya me-return array baris teks per section agar LLM yang mengekstrak nilai-nilainya.
         """
         sections = data['sections']
         order = data['order']
@@ -309,8 +306,8 @@ class CVParserService:
             lines = sections[section_key]
             snake_key = self._to_snake_case(section_key)
 
-            # Auto-detect tipe parsing berdasarkan konten
-            result[snake_key] = self._auto_parse(lines)
+            # Langsung gabungkan baris menjadi satu array
+            result[snake_key] = [self._strip_bullet(l) for l in lines if l.strip()]
 
         result['raw_text'] = self.raw_text
         return result
@@ -475,10 +472,7 @@ class CVParserService:
                 if not clean:
                     continue
                 if current is not None and current.get('period'):
-                    if len(clean) < 120:
-                        pending_headers.append(clean)
-                    else:
-                        current['details'].append(clean)
+                    current['details'].append(clean)
                 else:
                     pending_headers.append(clean)
 
@@ -582,17 +576,7 @@ class CVParserService:
             elif not current.get('institution'):
                 current['institution'] = clean
             elif current.get('period'):
-                if len(clean) < 80:
-                    educations.append(current)
-                    current = {
-                        'institution': clean,
-                        'degree': None,
-                        'field_of_study': None,
-                        'period': None,
-                        'details': [],
-                    }
-                else:
-                    current['details'].append(clean)
+                current['details'].append(clean)
             else:
                 if not current.get('field_of_study') and len(clean) < 60:
                     current['field_of_study'] = clean

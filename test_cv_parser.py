@@ -20,7 +20,7 @@ def test_upload_pdf(file_path: str):
     print(f"📄 Testing PDF Upload: {file_path}")
     print(f"{'='*60}\n")
 
-    url = f"{BASE_URL}/upload/?include_raw=false"
+    url = f"{BASE_URL}/upload/?include_raw=true"
 
     try:
         with open(file_path, 'rb') as f:

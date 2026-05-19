@@ -62,7 +62,7 @@ def final_answer(message, context, tool_result):
 
 
 def refine_cv(parsed_cv_data):
-    """Kirim hasil parsing CV ke LLM untuk diperbaiki dan distrukturisasi."""
+    """hasil parsing kirim ke AI untuk refactor"""
     prompt = build_cv_refine_prompt(parsed_cv_data)
     res = call_llm(prompt)
     return safe_json_load(clean_json(res))
