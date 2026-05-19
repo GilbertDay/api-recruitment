@@ -83,6 +83,16 @@ Required JSON structure:
       "details": []
     }}
   ],
+  "volunteering": [
+    {{
+      "organization": "",
+      "role": "",
+      "period": "",
+      "location": "",
+      "employment_type": "",
+      "details": []
+    }}
+  ],
   "skills": {{
     "hard_skills": [],
     "soft_skills": [],
