@@ -5,106 +5,11 @@ import pdfplumber
 class CVParserService:
     """
     Service untuk mengekstrak data CV dari file PDF menggunakan pdfplumber.
-    Mendukung format CV internasional (EN) dan Indonesia (ID).
-
-    Standar section internasional:
-    Contact → Summary → Experience → Education → Skills →
-    Certifications → Awards → Languages → Projects → Organizations → References
+    
+    Pendekatan dinamis: section header dideteksi secara heuristik,
+    dan key JSON menggunakan teks asli dari PDF (di-normalize jadi snake_case).
+    Tidak perlu maintain daftar keyword — parser adaptif terhadap format apapun.
     """
-
-    # ──────────────────────────────────────────────
-    # Section header keywords (lowercase)
-    # Setiap section punya list keyword yang bisa match.
-    # ──────────────────────────────────────────────
-    SECTION_KEYWORDS = {
-        'summary': [
-            'summary', 'professional summary', 'objective',
-            'career objective', 'about me', 'profile summary', 'profile',
-            # ID
-            'ringkasan', 'tentang saya', 'ikhtisar', 'profil',
-        ],
-        'experience': [
-            'experience', 'work experience', 'professional experience',
-            'employment history', 'work history', 'career history',
-            'internship', 'internships', 'work experience and internship',
-            # ID
-            'pengalaman', 'pengalaman kerja', 'pengalaman kerja dan magang',
-            'pengalaman magang', 'riwayat pekerjaan', 'riwayat kerja',
-            'pengalaman profesional',
-        ],
-        'education': [
-            'education', 'academic', 'academic background',
-            'educational background', 'qualifications',
-            # ID
-            'pendidikan', 'riwayat pendidikan',
-            'latar belakang pendidikan',
-        ],
-        'skills': [
-            'skills', 'technical skills', 'core competencies',
-            'competencies', 'key skills', 'areas of expertise',
-            'soft skills', 'hard skills', 'soft skill', 'hard skill',
-            # ID
-            'keahlian', 'kemampuan', 'keterampilan',
-        ],
-        'certifications': [
-            'certifications', 'certification', 'certificates',
-            'certificate', 'licenses', 'license',
-            'professional certifications', 'training',
-            'certifications and training',
-            # ID
-            'sertifikasi', 'sertifikat', 'lisensi',
-            'sertifikat dan pelatihan', 'pelatihan',
-        ],
-        'awards': [
-            'awards', 'award', 'honors', 'honor',
-            'achievements', 'accomplishments',
-            'honors and awards', 'awards and honors',
-            # ID
-            'penghargaan', 'prestasi',
-            'penghargaan dan penghormatan',
-        ],
-        'languages': [
-            'languages', 'language', 'language skills',
-            # ID
-            'bahasa', 'kemampuan bahasa',
-        ],
-        'projects': [
-            'projects', 'project', 'personal projects', 'key projects',
-            # ID
-            'proyek',
-        ],
-        'organizations': [
-            'organizations', 'organization', 'memberships',
-            'membership', 'affiliations', 'activities',
-            'extracurricular', 'leadership',
-            'volunteer', 'volunteering',
-            'organization experience', 'organization activities',
-            'organizational experience', 'organizational',
-            # ID
-            'organisasi', 'keanggotaan',
-            'pengalaman organisasi', 'organisasi dan keanggotaan',
-            'kegiatan organisasi',
-        ],
-        'references': [
-            'references', 'reference',
-            # ID
-            'referensi',
-        ],
-        'additional': [
-            'additional', 'additional information', 'others', 'other',
-            # ID
-            'tambahan', 'informasi tambahan', 'lainnya',
-        ],
-        'personal_info': [
-            'personal info', 'personal information',
-            'personal details', 'personal data',
-            # ID
-            'data diri', 'data pribadi', 'informasi pribadi', 'biodata',
-        ],
-    }
-
-    # Precompile: buat lookup set dari semua keywords (normalized)
-    _section_lookup = {}  # keyword_normalized -> section_name
 
     # Regex patterns
     EMAIL_PATTERN = re.compile(r'[\w.+-]+@[\w-]+\.[\w.-]+')
@@ -133,11 +38,10 @@ class CVParserService:
         re.IGNORECASE
     )
 
-    # Pattern bulan Indonesia: April-Juli 2021, Oktober-November 2022
     ID_DATE_RANGE_PATTERN = re.compile(
         r'(\b(?:Januari|Februari|Maret|April|Mei|Juni|Juli|Agustus|'
         r'September|Oktober|November|Desember)'
-        r'\s*[-–—]\s*'
+        r'[\s]*[-–—][\s]*'
         r'(?:Januari|Februari|Maret|April|Mei|Juni|Juli|Agustus|'
         r'September|Oktober|November|Desember|Sekarang)'
         r'\s*\d{4}\b)',
@@ -154,28 +58,13 @@ class CVParserService:
 
     BULLET_PATTERN = re.compile(r'^[\s]*[•●○▪▸►◆\-\*\>]\s*')
 
-    # Max panjang baris untuk dianggap section header
+    # Panjang maksimal baris agar dianggap section header
     MAX_HEADER_LENGTH = 55
 
     def __init__(self):
         self.raw_text = ""
         self.lines = []
         self.tables = []
-        self._build_section_lookup()
-
-    def _build_section_lookup(self):
-        """Bangun lookup dict dari keywords ke section names."""
-        if CVParserService._section_lookup:
-            return
-        for section, keywords in self.SECTION_KEYWORDS.items():
-            for kw in keywords:
-                normalized = self._normalize(kw)
-                CVParserService._section_lookup[normalized] = section
-
-    @staticmethod
-    def _normalize(text: str) -> str:
-        """Normalize text: lowercase, strip, collapse whitespace."""
-        return re.sub(r'\s+', ' ', text.strip().lower())
 
     # ══════════════════════════════════════════════
     # Public API
@@ -214,13 +103,15 @@ class CVParserService:
         self.lines = self._merge_continuation_lines(raw_lines)
         self.tables = all_tables
 
+    # ══════════════════════════════════════════════
+    # Line Continuation (PDF wrapping fix)
+    # ══════════════════════════════════════════════
+
     def _merge_continuation_lines(self, lines: list) -> list:
         """
         Gabungkan baris lanjutan yang terpotong oleh PDF.
-        Dua skenario utama:
-        1. Baris dimulai huruf kecil (jelas lanjutan)
-        2. Baris pendek tanpa bullet/date yang prev-nya tidak diakhiri titik
-           (PDF wrapping, contoh: "...Kalimantan" -> "Timur dan Bali")
+        - Baris dimulai huruf kecil = pasti lanjutan
+        - Baris pendek setelah bullet yang belum selesai = lanjutan
         """
         if not lines:
             return []
@@ -232,14 +123,14 @@ class CVParserService:
             prev = merged[-1]
 
             # Jangan merge jika current adalah section header
-            if self._match_section_header(current):
+            if self._is_section_header(current):
                 merged.append(current)
                 continue
 
             is_bullet = bool(self.BULLET_PATTERN.match(current))
             has_date = bool(self._find_date(current))
             prev_unfinished = not prev.rstrip().endswith(('.', '!', '?', ':', ')'))
-            prev_is_header = bool(self._match_section_header(prev))
+            prev_is_header = self._is_section_header(prev)
 
             # Skenario 1: huruf kecil di awal = pasti lanjutan
             if (current[0].islower() and not is_bullet and
@@ -247,9 +138,8 @@ class CVParserService:
                 merged[-1] = prev + ' ' + current
                 continue
 
-            # Skenario 2: prev belum selesai (tidak ada titik), prev adalah bullet point, 
-            # dan current BUKAN bullet / BUKAN date / BUKAN header.
-            # Batasi: gabungan tidak boleh terlalu panjang (max 200 char)
+            # Skenario 2: prev adalah bullet yang belum selesai,
+            # current bukan bullet/date/header, dan total < 200 char
             combined_len = len(prev) + len(current) + 1
             if (not is_bullet and not has_date and prev_unfinished and
                     not prev_is_header and bool(self.BULLET_PATTERN.match(prev))
@@ -262,66 +152,51 @@ class CVParserService:
         return merged
 
     # ══════════════════════════════════════════════
-    # Section Identification
+    # Section Header Detection (Heuristik)
     # ══════════════════════════════════════════════
 
-    def _identify_sections(self) -> dict:
+    def _is_section_header(self, line: str) -> bool:
         """
-        Identifikasi sections berdasarkan keyword lookup.
-        Hanya baris pendek (< MAX_HEADER_LENGTH) yang dianggap header.
-        Jika section yang sama muncul lagi (misal SOFT SKILL lalu HARD SKILL
-        keduanya map ke 'skills'), inject marker __SUBSECTION__:header_text.
+        Deteksi apakah sebuah baris adalah section header berdasarkan heuristik:
+        1. Baris pendek (< MAX_HEADER_LENGTH karakter)
+        2. Bukan bullet point
+        3. Tidak mengandung date range
+        4. Mayoritas huruf besar (UPPERCASE HEADER) ATAU
+           title case sangat pendek (max 3 kata, semua kapital awal)
         """
-        sections = {}
-        current_section = 'header'
-        sections[current_section] = []
-
-        for line in self.lines:
-            section = self._match_section_header(line)
-            if section:
-                if section in sections and section != current_section:
-                    # Re-entering same section — inject subsection marker
-                    cleaned = self._clean_header(line)
-                    sections[section].append(f'__SUBSECTION__:{cleaned}')
-                current_section = section
-                if current_section not in sections:
-                    sections[current_section] = []
-            else:
-                sections.setdefault(current_section, []).append(line)
-
-        return sections
-
-    def _match_section_header(self, line: str) -> str | None:
-        """
-        Cek apakah sebuah baris adalah section header.
-        Return nama section jika match, None jika bukan header.
-        """
-        # Header tidak boleh terlalu panjang
         cleaned = self._clean_header(line)
-        if not cleaned or len(cleaned) > self.MAX_HEADER_LENGTH:
-            return None
-
-        # Jangan anggap baris dengan bullet sebagai header
+        if not cleaned:
+            return False
+        if len(cleaned) > self.MAX_HEADER_LENGTH:
+            return False
         if self.BULLET_PATTERN.match(line):
-            return None
+            return False
+        if self._find_date(line):
+            return False
 
-        normalized = self._normalize(cleaned)
+        # Cek apakah mayoritas huruf besar (UPPERCASE HEADER)
+        alpha_chars = [c for c in cleaned if c.isalpha()]
+        if not alpha_chars:
+            return False
 
-        # Exact match dulu (paling akurat)
-        if normalized in self._section_lookup:
-            return self._section_lookup[normalized]
+        upper_ratio = sum(1 for c in alpha_chars if c.isupper()) / len(alpha_chars)
 
-        # Partial match: cek apakah normalized dimulai dengan keyword
-        # Sortir keywords dari paling panjang supaya match paling spesifik dulu
-        for keyword, section in sorted(
-            self._section_lookup.items(),
-            key=lambda x: len(x[0]),
-            reverse=True
-        ):
-            if normalized.startswith(keyword) or keyword in normalized:
-                return section
+        # Fully uppercase (misal: "PENDIDIKAN", "WORK EXPERIENCE")
+        if upper_ratio >= 0.7:
+            return True
 
-        return None
+        # Title case SANGAT pendek: max 3 kata, semua kata harus dimulai huruf besar
+        # (misal: "Education", "Skills", "Work Experience")
+        # Exclude: baris dengan compound word berhubung (Indonesia-Timor)
+        if (len(cleaned) < 35 and
+                not any(c in cleaned for c in '.,;!?') and
+                not self.EMAIL_PATTERN.search(cleaned) and
+                not re.search(r'\w-\w', cleaned)):  # exclude hyphenated compounds
+            words = cleaned.split()
+            if len(words) <= 3 and all(w[0].isupper() for w in words):
+                return True
+
+        return False
 
     def _clean_header(self, line: str) -> str:
         """Bersihkan line dari karakter dekoratif."""
@@ -330,60 +205,161 @@ class CVParserService:
         return cleaned.strip()
 
     # ══════════════════════════════════════════════
+    # Section Identification
+    # ══════════════════════════════════════════════
+
+    def _identify_sections(self) -> dict:
+        """
+        Identifikasi sections. Return dict { original_header: [lines] }.
+        Section pertama (sebelum header apapun) disimpan dengan key '__header__'.
+        Baris pertama yang berisi nama/kontak tetap masuk __header__ meskipun uppercase.
+        """
+        sections = {}
+        section_order = []
+        current_section = '__header__'
+        sections[current_section] = []
+        section_order.append(current_section)
+
+        # Fase 1: kumpulkan header awal (nama, kontak) sebelum section pertama
+        # Header awal = baris-baris sebelum section pertama yang punya konten di bawahnya
+        header_ended = False
+
+        for line in self.lines:
+            if not header_ended:
+                # Cek apakah baris ini berisi info kontak (email, phone, linkedin)
+                has_contact = bool(
+                    self.EMAIL_PATTERN.search(line) or
+                    self.LINKEDIN_PATTERN.search(line) or
+                    self.GITHUB_PATTERN.search(line) or
+                    (self.PHONE_PATTERN.search(line) and
+                     sum(c.isdigit() for c in line) > len(line) * 0.3)
+                )
+
+                if has_contact:
+                    sections[current_section].append(line)
+                    continue
+
+                # Jika uppercase tapi belum ada section lain & header masih pendek,
+                # anggap sebagai nama (bagian dari header)
+                if (self._is_section_header(line) and
+                        len(sections['__header__']) < 5):
+                    # Cek apakah ini kemungkinan nama (baris pertama/kedua)
+                    if len(sections['__header__']) <= 1:
+                        sections[current_section].append(line)
+                        continue
+                    else:
+                        # Ini section header sungguhan
+                        header_ended = True
+                        header_text = self._clean_header(line)
+                        current_section = header_text
+                        if current_section not in sections:
+                            sections[current_section] = []
+                            section_order.append(current_section)
+                        continue
+                else:
+                    if self._is_section_header(line):
+                        header_ended = True
+                        header_text = self._clean_header(line)
+                        current_section = header_text
+                        if current_section not in sections:
+                            sections[current_section] = []
+                            section_order.append(current_section)
+                        continue
+                    sections[current_section].append(line)
+                    continue
+
+            # Fase 2: normal section detection
+            if self._is_section_header(line):
+                header_text = self._clean_header(line)
+                current_section = header_text
+                if current_section not in sections:
+                    sections[current_section] = []
+                    section_order.append(current_section)
+            else:
+                sections.setdefault(current_section, []).append(line)
+
+        return {'sections': sections, 'order': section_order}
+
+    # ══════════════════════════════════════════════
     # Structured Data Building
     # ══════════════════════════════════════════════
 
-    def _build_structured_data(self, sections: dict) -> dict:
-        """Bangun output JSON terstruktur sesuai standar internasional."""
-        result = {
-            'personal_info': self._parse_personal_info(
-                sections.get('header', []),
-                sections.get('personal_info', [])
-            ),
-            'summary': self._parse_summary(sections.get('summary', [])),
-            'experience': self._parse_experience(sections.get('experience', [])),
-            'education': self._parse_education(sections.get('education', [])),
-            'skills': self._parse_skills(sections.get('skills', [])),
-            'certifications': self._parse_list_section(
-                sections.get('certifications', [])
-            ),
-            'awards': self._parse_list_section(sections.get('awards', [])),
-            'languages': self._parse_list_section(sections.get('languages', [])),
-            'projects': self._parse_projects(sections.get('projects', [])),
-            'organizations': self._parse_experience(
-                sections.get('organizations', [])
-            ),
-            'references': self._parse_list_section(
-                sections.get('references', [])
-            ),
-            'additional': self._parse_list_section(
-                sections.get('additional', [])
-            ),
-            'raw_text': self.raw_text,
-        }
+    def _build_structured_data(self, data: dict) -> dict:
+        """
+        Bangun output JSON. Key = header asli dari PDF (snake_case).
+        Parser otomatis memilih format parsing berdasarkan isi konten:
+        - Ada date range → parse sebagai experience-style entries
+        - Ada degree keyword → parse sebagai education-style entries
+        - Ada ":" di items → parse sebagai categorized skills
+        - Default → parse sebagai list
+        """
+        sections = data['sections']
+        order = data['order']
 
-        # Hapus section kosong kecuali personal_info & raw_text
-        cleaned = {}
-        for key, value in result.items():
-            if key in ('personal_info', 'raw_text'):
-                cleaned[key] = value
-            elif isinstance(value, list) and len(value) > 0:
-                cleaned[key] = value
-            elif isinstance(value, str) and value.strip():
-                cleaned[key] = value
-            elif isinstance(value, dict) and any(v for v in value.values()):
-                cleaned[key] = value
+        result = {}
 
-        return cleaned
+        # Personal info dari header section
+        header_lines = sections.get('__header__', [])
+        result['personal_info'] = self._parse_personal_info(header_lines)
+
+        for section_key in order:
+            if section_key == '__header__':
+                continue
+
+            lines = sections[section_key]
+            snake_key = self._to_snake_case(section_key)
+
+            # Auto-detect tipe parsing berdasarkan konten
+            result[snake_key] = self._auto_parse(lines)
+
+        result['raw_text'] = self.raw_text
+        return result
+
+    # ══════════════════════════════════════════════
+    # Auto Parser — pilih format berdasarkan konten
+    # ══════════════════════════════════════════════
+
+    def _auto_parse(self, lines: list):
+        """
+        Otomatis pilih parser berdasarkan isi konten section.
+        """
+        if not lines:
+            return []
+
+        # Hitung karakteristik section
+        has_dates = sum(1 for l in lines if self._find_date(l))
+        has_bullets = sum(1 for l in lines if self.BULLET_PATTERN.match(l))
+        has_colons = sum(1 for l in lines if ':' in self._strip_bullet(l))
+        has_degree = any(self.DEGREE_PATTERN.search(l) for l in lines)
+        total = len(lines)
+
+        # Jika banyak date → experience-style (title/company/period/details)
+        if has_dates >= 2 or (has_dates >= 1 and has_bullets >= 2):
+            return self._parse_experience(lines)
+
+        # Jika ada degree → education-style
+        if has_degree and has_dates >= 1:
+            return self._parse_education(lines)
+
+        # Jika banyak colon → skills-style (category: items)
+        if has_colons >= 2 and has_colons / total > 0.3:
+            return self._parse_skills(lines)
+
+        # Jika hanya 1-2 baris tanpa bullet → paragraph (summary)
+        if total <= 3 and has_bullets == 0:
+            text = ' '.join(l.strip() for l in lines)
+            return text
+
+        # Default → list
+        return self._parse_list(lines)
 
     # ──────────────────────────────────────────────
     # Personal Info
     # ──────────────────────────────────────────────
 
-    def _parse_personal_info(self, header_lines: list, info_lines: list) -> dict:
-        """Parse informasi personal dari header."""
-        all_lines = header_lines + info_lines
-        combined = ' '.join(all_lines)
+    def _parse_personal_info(self, header_lines: list) -> dict:
+        """Parse informasi personal dari header section."""
+        combined = ' '.join(header_lines)
 
         info = {
             'name': self._extract_name(header_lines),
@@ -410,11 +386,9 @@ class CVParserService:
         if m:
             info['github'] = f"github.com/{m.group(1)}"
 
-        address_kw = [
-            'jl.', 'jl ', 'jalan', 'street', 'st.', 'alamat',
-            'address', 'kota', 'city', 'kec.', 'kel.',
-        ]
-        for line in all_lines:
+        address_kw = ['jl.', 'jl ', 'jalan', 'street', 'st.', 'alamat',
+                       'address', 'kota', 'city', 'kec.', 'kel.']
+        for line in header_lines:
             if any(kw in line.lower() for kw in address_kw):
                 info['address'] = line.strip()
                 break
@@ -440,24 +414,11 @@ class CVParserService:
         return None
 
     # ──────────────────────────────────────────────
-    # Summary
-    # ──────────────────────────────────────────────
-
-    def _parse_summary(self, lines: list) -> str:
-        if not lines:
-            return ""
-        return ' '.join(self._strip_bullet(l) for l in lines)
-
-    # ──────────────────────────────────────────────
-    # Experience (juga dipakai untuk Organizations)
+    # Experience Parser
     # ──────────────────────────────────────────────
 
     def _parse_experience(self, lines: list) -> list:
-        """
-        Parse pengalaman kerja / organisasi.
-        Strategi: kumpulkan baris non-bullet sebagai header (title/company),
-        saat baris date ditemukan, buat entry. Bullet = details.
-        """
+        """Parse section yang mengandung entries dengan date range."""
         if not lines:
             return []
 
@@ -470,7 +431,6 @@ class CVParserService:
             is_bullet = bool(self.BULLET_PATTERN.match(line))
 
             if date_match and not is_bullet:
-                # Simpan entry sebelumnya
                 if current:
                     experiences.append(current)
 
@@ -502,24 +462,19 @@ class CVParserService:
                 }
                 pending_headers = []
 
-            elif is_bullet and current is not None:
+            elif is_bullet:
                 detail = self._strip_bullet(line)
                 if detail:
-                    current['details'].append(detail)
-
-            elif is_bullet and current is None:
-                if experiences:
-                    detail = self._strip_bullet(line)
-                    if detail:
+                    if current is not None:
+                        current['details'].append(detail)
+                    elif experiences:
                         experiences[-1]['details'].append(detail)
 
-            elif not is_bullet:
+            else:
                 clean = line.strip()
                 if not clean:
                     continue
-
                 if current is not None and current.get('period'):
-                    # Sudah ada entry lengkap, ini header baru
                     if len(clean) < 120:
                         pending_headers.append(clean)
                     else:
@@ -527,7 +482,6 @@ class CVParserService:
                 else:
                     pending_headers.append(clean)
 
-        # Flush sisa
         if pending_headers and not current:
             current = {
                 'title': pending_headers[0] if pending_headers else None,
@@ -542,7 +496,7 @@ class CVParserService:
         return experiences
 
     # ──────────────────────────────────────────────
-    # Education
+    # Education Parser
     # ──────────────────────────────────────────────
 
     def _parse_education(self, lines: list) -> list:
@@ -567,7 +521,6 @@ class CVParserService:
                         educations[-1]['details'].append(detail)
                 continue
 
-            # Degree ditemukan → merge ke current atau buat baru
             if has_degree and current is not None and not current.get('degree'):
                 deg = self.DEGREE_PATTERN.search(line)
                 current['degree'] = deg.group()
@@ -581,7 +534,6 @@ class CVParserService:
                     current['field_of_study'] = remaining
                 continue
 
-            # Date line → merge atau buat baru
             if date_match and not is_bullet:
                 period = date_match.strip()
                 if current and not current.get('period'):
@@ -615,7 +567,6 @@ class CVParserService:
                 }
                 continue
 
-            # Baris biasa
             clean = line.strip()
             if not clean:
                 continue
@@ -653,105 +604,52 @@ class CVParserService:
 
         return educations
 
+    # ──────────────────────────────────────────────
+    # Skills Parser
+    # ──────────────────────────────────────────────
+
     def _parse_skills(self, lines: list) -> list:
-        """
-        Parse skills. Mendukung format:
-        1. Categorized: "Programming: Python, JavaScript, Go"
-        2. Soft skill: "Ketelitian : Mampu bekerja dengan akurasi tinggi..."
-        3. Hard skill list: "- Ms. Office (Word, PowerPoint, Excel)"
-        4. Subsection markers: __SUBSECTION__:HARD SKILL
-        """
+        """Parse section skills (categorized atau list)."""
         if not lines:
             return []
 
         skills = []
-        current_group = None
-
         for line in lines:
-            # Handle subsection marker
-            if line.startswith('__SUBSECTION__:'):
-                group_name = line.split(':', 1)[1].strip()
-                current_group = group_name
-                continue
-
             clean = self._strip_bullet(line)
             if not clean:
                 continue
 
-            # Format "Category : Description" (soft skill style)
-            # Hanya match jika category < 40 char (bukan kalimat panjang)
             colon_match = re.match(r'^(.{1,40}?)\s*:\s+(.+)$', clean)
             if colon_match:
                 category = colon_match.group(1).strip()
                 description = colon_match.group(2).strip()
-                skills.append({
-                    'category': category,
-                    'items': [description],
-                })
+                if ',' in description:
+                    items = [s.strip() for s in description.split(',') if s.strip()]
+                    skills.append({'category': category, 'items': items})
+                else:
+                    skills.append({'category': category, 'items': [description]})
                 continue
 
-            # Format "Category: item1, item2, item3" (technical skill style)
-            if ':' in clean:
-                parts = clean.split(':', 1)
-                category = parts[0].strip()
-                if len(category) < 40 and ',' in parts[1]:
-                    items = [s.strip() for s in parts[1].split(',') if s.strip()]
-                    if items:
-                        skills.append({'category': category, 'items': items})
-                        continue
-
-            # Simple item (hard skill) — jangan split comma di dalam parenthesis
             skills.append(clean)
 
         return skills
 
     # ──────────────────────────────────────────────
-    # Projects
+    # Generic List Parser
     # ──────────────────────────────────────────────
 
-    def _parse_projects(self, lines: list) -> list:
+    def _parse_list(self, lines: list) -> list:
+        """Parse sebagai list sederhana."""
         if not lines:
             return []
-
-        projects = []
-        current = None
-
-        for line in lines:
-            is_bullet = bool(self.BULLET_PATTERN.match(line))
-            clean = self._strip_bullet(line)
-
-            if not is_bullet and clean and len(clean) < 80:
-                if current:
-                    projects.append(current)
-                current = {'name': clean, 'details': []}
-            elif current and clean:
-                current['details'].append(clean)
-            elif not current and clean:
-                current = {'name': clean, 'details': []}
-
-        if current:
-            projects.append(current)
-        return projects
-
-    # ──────────────────────────────────────────────
-    # Generic List
-    # ──────────────────────────────────────────────
-
-    def _parse_list_section(self, lines: list) -> list:
-        if not lines:
-            return []
-        return [
-            self._strip_bullet(l)
-            for l in lines
-            if self._strip_bullet(l)
-        ]
+        return [self._strip_bullet(l) for l in lines if self._strip_bullet(l)]
 
     # ══════════════════════════════════════════════
     # Helpers
     # ══════════════════════════════════════════════
 
     def _find_date(self, line: str) -> str | None:
-        """Cari date range dalam sebuah baris. Return matched string atau None."""
+        """Cari date range dalam baris."""
         m = self.DATE_RANGE_PATTERN.search(line)
         if m:
             return m.group()
@@ -764,4 +662,16 @@ class CVParserService:
         return None
 
     def _strip_bullet(self, line: str) -> str:
+        """Hapus bullet point dari awal baris."""
         return self.BULLET_PATTERN.sub('', line).strip()
+
+    @staticmethod
+    def _to_snake_case(text: str) -> str:
+        """Convert header text ke snake_case untuk JSON key."""
+        # Lowercase, ganti spasi/dash/special chars dengan underscore
+        s = text.strip().lower()
+        s = re.sub(r'[^a-z0-9\s]', '', s)
+        s = re.sub(r'\s+', '_', s)
+        s = re.sub(r'_+', '_', s)
+        s = s.strip('_')
+        return s
