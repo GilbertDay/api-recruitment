@@ -64,6 +64,7 @@ INSTALLED_APPS = [
     'django.contrib.staticfiles',
     'apps.rag_upload',
     'apps.ai_chat',
+    'apps.pdf_parser',
 ]
 
 MIDDLEWARE = [

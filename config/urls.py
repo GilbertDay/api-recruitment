@@ -20,6 +20,7 @@ urlpatterns = [
     path('admin/', admin.site.urls),
     path('api/', include('apps.ai_chat.urls.ai_chat_url')),
     path('api/rag/', include('apps.rag_upload.urls.rag_upload_url')),
+    path('api/pdf-parser/', include('apps.pdf_parser.urls.pdf_parser_url')),
 
 ]
 
