@@ -75,20 +75,25 @@ class PDFParserController(View):
                 for chunk in uploaded_file.chunks():
                     destination.write(chunk)
 
-            # Parse CV
+            # Step 1: Parse CV
             parser = CVParserService()
-            result = parser.parse(file_path)
+            parsed = parser.parse(file_path)
 
             # Hapus raw_text dari response untuk ringkas (opsional via query param)
             include_raw = request.GET.get('include_raw', 'false').lower() == 'true'
             if not include_raw:
-                result.pop('raw_text', None)
+                parsed.pop('raw_text', None)
+
+            # Step 2: Kirim ke LLM untuk refinement
+            from apps.ai_chat.services.ai_service import refine_cv
+            refined = refine_cv(parsed)
 
             return JsonResponse({
                 'success': True,
                 'filename': uploaded_file.name,
                 'file_size_bytes': uploaded_file.size,
-                'data': result,
+                'parsed': parsed,
+                'refined': refined,
             }, status=200, json_dumps_params={'ensure_ascii': False, 'indent': 2})
 
         except Exception as e:

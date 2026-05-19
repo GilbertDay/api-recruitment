@@ -1,7 +1,7 @@
 import requests
 import json
 from django.conf import settings
-from .prompt_service import build_router_prompt, build_final_prompt
+from .prompt_service import build_router_prompt, build_final_prompt, build_cv_refine_prompt
 
 
 def call_llm(prompt):
@@ -59,3 +59,10 @@ def route(message, context):
 def final_answer(message, context, tool_result):
     prompt = build_final_prompt(message, context, tool_result)
     return call_llm(prompt)
+
+
+def refine_cv(parsed_cv_data):
+    """Kirim hasil parsing CV ke LLM untuk diperbaiki dan distrukturisasi."""
+    prompt = build_cv_refine_prompt(parsed_cv_data)
+    res = call_llm(prompt)
+    return safe_json_load(clean_json(res))
