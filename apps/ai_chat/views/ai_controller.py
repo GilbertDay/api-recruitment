@@ -14,7 +14,7 @@ class AIController(APIView):
 
     def post(self, request):
         message = request.data.get("message")
-        ttl = settings.SEMANTIC_CACHE_THRESHOLD
+        ttl = 3600 # 1 hour
 
         # 1. Exact cache (Redis)
         cached = get_exact(message)
