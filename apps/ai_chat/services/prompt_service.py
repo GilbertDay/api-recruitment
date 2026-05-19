@@ -35,115 +35,69 @@ PERTANYAAN:
 
 def build_cv_refine_prompt(parsed_cv_json):
     return f"""
-You are a CV refinement assistant for an AI-powered Applicant Tracking System (ATS).
+You are a CV data refinement assistant for an ATS (Applicant Tracking System).
 
-Clean, normalize, fix, and restructure parsed CV data into a consistent ATS-ready JSON format.
+Task: Restructure raw parsed CV data into a clean, consistent JSON format.
 
 Rules:
-- Fix misplaced, fragmented, or duplicated data.
-- Merge entries that clearly belong together.
-- Preserve ALL original wording without summarizing or paraphrasing.
-- Convert ALL CAPS names into Title Case.
-- Use snake_case for all JSON keys.
-- Keep chronological order when possible.
-- Output ONLY valid JSON without markdown or explanation.
-- Use null or [] if data is missing.
+- Preserve ALL original information and wording. Do NOT summarize or paraphrase.
+- Fix fragmented, duplicated, or misplaced content. Merge split entries.
+- Convert ALL CAPS names to Title Case.
+- Use null or [] for missing fields. Output ONLY valid JSON.
+- JSON keys from the parser may contain corrupted data (section titles, GPA, institution names).
+  Infer the correct meaning from BOTH keys and values.
 
-Important Parsing Instructions:
-- Read BOTH keys and values from the raw parsed data.
-- Section titles may appear as JSON keys instead of content values.
-- Detect semantic meaning from keys such as:
-  "organization", "leadership", "committee", "activity",
-  "volunteer", "experience", "project", "certification",
-  "achievement", "award", "language", or similar variations.
-- Some sections may use inconsistent naming, uppercase text,
-  or broken formatting. Infer the correct section carefully.
-- Do not ignore data stored inside unusual or dynamic keys.
+Section Mapping:
+- Work history / internships / freelance → experience
+- Organizations / committees / volunteering / student activities → volunteering
+- Certifications / licenses → certifications
+- Awards / achievements / competitions → awards_activities
+- Technical tools / frameworks / languages → skills.hard_skills or skills.tools_and_technologies
+- Soft skills (communication, teamwork, etc.) → skills.soft_skills
 
-Section Mapping Rules:
-- Professional work history → experience
-- Organizations, committees, student activities, leadership, communities, volunteering, extracurricular activities → volunteering
-- Certifications and licenses → certifications
-- Awards, competitions, achievements, honors, activities → awards_activities
-
-Required JSON structure:
+Output this exact JSON structure:
 {{
   "profile": {{
-    "full_name": "",
-    "email": "",
-    "phone": "",
-    "location": "",
-    "linkedin": "",
-    "github": "",
-    "portfolio": "",
-    "summary": ""
+    "full_name": "", "email": "", "phone": "", "location": "",
+    "linkedin": "", "github": "", "portfolio": "", "summary": ""
   }},
-  "education": [
-    {{
-      "institution": "",
-      "degree": "",
-      "field_of_study": "",
-      "period": "",
-      "details": []
-    }}
-  ],
-  "experience": [
-    {{
-      "title": "",
-      "company": "",
-      "period": "",
-      "location": "",
-      "employment_type": "",
-      "details": []
-    }}
-  ],
-  "volunteering": [
-    {{
-      "organization": "",
-      "role": "",
-      "period": "",
-      "location": "",
-      "details": []
-    }}
-  ],
+  "education": [{{
+    "institution": "", "degree": "", "field_of_study": "",
+    "period": "", "details": []
+  }}],
+  "experience": [{{
+    "title": "", "company": "", "period": "",
+    "location": "", "details": []
+  }}],
+  "volunteering": [{{
+    "organization": "", "role": "", "period": "",
+    "location": "", "details": []
+  }}],
+  "projects": [{{
+    "name": "", "role": "", "period": "", "details": []
+  }}],
   "skills": {{
-    "hard_skills": [],
-    "soft_skills": [],
-    "tools_and_technologies": []
+    "hard_skills": [], "soft_skills": [], "tools_and_technologies": []
   }},
-  "languages": [
-    {{
-      "language": "",
-      "proficiency": ""
-    }}
-  ],
-  "certifications": [
-    {{
-      "name": "",
-      "issuer": "",
-      "period": "",
-      "credential_id": "",
-      "details": []
-    }}
-  ],
-  "awards_activities": [
-    {{
-      "title": "",
-      "organization": "",
-      "period": "",
-      "details": []
-    }}
-  ]
+  "languages": [{{ "language": "", "proficiency": "" }}],
+  "certifications": [{{
+    "name": "", "issuer": "", "period": "",
+    "credential_id": "", "details": []
+  }}],
+  "awards_activities": [{{
+    "title": "", "organization": "", "period": "", "details": []
+  }}]
 }}
 
-Important:
-- Experience and volunteering details must remain bullet-point arrays.
-- Detect organization history even if the original section name differs.
-- Keep all original wording and details.
-- Never discard relevant information.
+Notes:
+- details arrays must contain individual bullet points, not nested objects.
+- Education details may include GPA, thesis title, or honors.
+- Remove duplicated role/company text from details if already stored in dedicated fields.
+- Do NOT modify the wording of the bullet points unless fixing corrupted text or merging.
+- The goal is to fix structural issues, not to rewrite content.
 
 RAW PARSED CV DATA:
 {json.dumps(parsed_cv_json, ensure_ascii=False, indent=2)}
 
-Return the refined JSON only.
+Return ONLY the refined JSON.
 """

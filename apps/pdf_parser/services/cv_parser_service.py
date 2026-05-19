@@ -161,8 +161,10 @@ class CVParserService:
         1. Baris pendek (< MAX_HEADER_LENGTH karakter)
         2. Bukan bullet point
         3. Tidak mengandung date range
-        4. Mayoritas huruf besar (UPPERCASE HEADER) ATAU
-           title case sangat pendek (max 3 kata, semua kapital awal)
+        4. Tidak mengandung tanda kutip (bagian dari kalimat)
+        5. Tidak mengandung colon diikuti value (baris data, bukan header)
+        6. Mayoritas huruf besar (UPPERCASE HEADER) dengan min 5 huruf ATAU
+           title case sangat pendek (max 2 kata, semua kapital awal)
         """
         cleaned = self._clean_header(line)
         if not cleaned:
@@ -174,6 +176,14 @@ class CVParserService:
         if self._find_date(line):
             return False
 
+        # Baris dengan tanda kutip = bagian dari konten, bukan header
+        if any(q in line for q in ['"', '\u201c', '\u201d', '\u2018', '\u2019']):
+            return False
+
+        # Baris dengan colon diikuti value = data line (misal "IPK : 3.76")
+        if re.search(r':\s*\S', cleaned):
+            return False
+
         # Cek apakah mayoritas huruf besar (UPPERCASE HEADER)
         alpha_chars = [c for c in cleaned if c.isalpha()]
         if not alpha_chars:
@@ -182,19 +192,22 @@ class CVParserService:
         upper_ratio = sum(1 for c in alpha_chars if c.isupper()) / len(alpha_chars)
 
         # Fully uppercase (misal: "PENDIDIKAN", "WORK EXPERIENCE")
-        if upper_ratio >= 0.7:
+        # Minimal 5 huruf agar fragmen pendek seperti "IPK" tidak lolos
+        if upper_ratio >= 0.7 and len(alpha_chars) >= 5:
             return True
 
-        # Title case SANGAT pendek: max 3 kata, semua kata harus dimulai huruf besar
-        # (misal: "Education", "Skills", "Work Experience")
-        # Exclude: baris dengan compound word berhubung (Indonesia-Timor)
-        if (len(cleaned) < 35 and
-                not any(c in cleaned for c in '.,;!?') and
+        # Title case pendek: max 2 kata, semua kata harus dimulai huruf besar
+        # (misal: "Education", "Skills")
+        # Dibatasi max 2 kata agar "Sistem Informasi" dll tidak lolos
+        if (len(cleaned) < 30 and
+                not any(c in cleaned for c in '.,;!?()') and
                 not self.EMAIL_PATTERN.search(cleaned) and
-                not re.search(r'\w-\w', cleaned)):  # exclude hyphenated compounds
+                not re.search(r'\w-\w', cleaned)):
             words = cleaned.split()
-            if len(words) <= 3 and all(w[0].isupper() for w in words):
-                return True
+            if len(words) <= 2 and all(w[0].isupper() for w in words):
+                # Tambahan: minimal ada 1 kata >= 4 huruf
+                if any(len(w) >= 4 for w in words):
+                    return True
 
         return False
 
@@ -278,7 +291,40 @@ class CVParserService:
             else:
                 sections.setdefault(current_section, []).append(line)
 
+        # Post-processing: merge orphan sections (0 content) kembali ke section sebelumnya
+        sections, section_order = self._merge_orphan_sections(sections, section_order)
+
         return {'sections': sections, 'order': section_order}
+
+    def _merge_orphan_sections(self, sections: dict, order: list):
+        """
+        Merge section yang memiliki 0 konten kembali ke section sebelumnya.
+        Header text dari orphan section ditambahkan sebagai baris konten.
+        """
+        if len(order) <= 2:
+            return sections, order
+
+        merged_sections = {}
+        merged_order = []
+
+        for key in order:
+            content = sections.get(key, [])
+
+            if key == '__header__':
+                merged_sections[key] = list(content)
+                merged_order.append(key)
+                continue
+
+            # Jika section kosong (0 konten), merge ke section sebelumnya
+            if len(content) == 0 and merged_order:
+                prev_key = merged_order[-1]
+                header_text = self._clean_header(key) if key != '__header__' else key
+                merged_sections[prev_key].append(header_text)
+            else:
+                merged_sections[key] = list(content)
+                merged_order.append(key)
+
+        return merged_sections, merged_order
 
     # ══════════════════════════════════════════════
     # Structured Data Building
