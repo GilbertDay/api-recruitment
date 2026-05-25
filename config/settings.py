@@ -53,6 +53,10 @@ REDIS_PORT = int(config('REDIS_PORT'))
 MEDIA_URL = '/media/'
 MEDIA_ROOT = BASE_DIR / 'media'
 
+GEMINI_URL = config('GEMINI_URL')
+GEMINI_API_KEY = config('GEMINI_API_KEY')
+GEMINI_MODEL = config('GEMINI_MODEL')
+
 # Application definition
 
 INSTALLED_APPS = [
