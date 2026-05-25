@@ -89,20 +89,20 @@ def clean_json(text):
 
 def route(message, context):
     prompt = build_router_prompt(message, context)
-    # res = call_llm(prompt)
-    res = call_gemini(prompt)
+    res = call_llm(prompt)
+    # res = call_gemini(prompt)
     return safe_json_load(clean_json(res))
 
 
 def final_answer(message, context, tool_result):
     prompt = build_final_prompt(message, context, tool_result)
-    # return call_llm(prompt)
-    return call_gemini(prompt)
+    return call_llm(prompt)
+    # return call_gemini(prompt)
 
 
 def refine_cv(parsed_cv_data):
     """hasil parsing kirim ke AI untuk refactor"""
     prompt = build_cv_refine_prompt(parsed_cv_data)
-    res = call_gemini(prompt)
-    # res = call_llm(prompt)
+    # res = call_gemini(prompt)
+    res = call_llm(prompt)
     return safe_json_load(clean_json(res))
