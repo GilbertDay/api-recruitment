@@ -46,29 +46,41 @@ class RefineCVPdfDirectController(APIView):
 
         try:
             start_time = time.time()
+            provider = request.GET.get('provider', 'gemini')
 
             # Baca file PDF sebagai bytes (tidak perlu simpan ke disk)
             pdf_bytes = uploaded_file.read()
 
-            # Kirim langsung ke Gemini
-            result = refine_cv_pdf_direct(pdf_bytes)
+            # Kirim langsung ke AI
+            result = refine_cv_pdf_direct(pdf_bytes, provider=provider)
 
             processing_time = round(time.time() - start_time, 2)
 
             # Format token info agar lebih readable
             token_info = result.get("token_info", {})
-            token_summary = {
-                "prompt_tokens": token_info.get("promptTokenCount", 0),
-                "candidates_tokens": token_info.get("candidatesTokenCount", 0),
-                "total_tokens": token_info.get("totalTokenCount", 0),
-                "prompt_tokens_detail": token_info.get("promptTokensDetails", []),
-                "candidates_tokens_detail": token_info.get("candidatesTokensDetails", []),
-            }
+            if provider == "9router":
+                token_summary = {
+                    "prompt_tokens": token_info.get("prompt_tokens", 0),
+                    "candidates_tokens": token_info.get("completion_tokens", 0),
+                    "total_tokens": token_info.get("total_tokens", 0),
+                }
+                model_used = settings.NINEROUTER_MODEL
+            else:
+                token_summary = {
+                    "prompt_tokens": token_info.get("promptTokenCount", 0),
+                    "candidates_tokens": token_info.get("candidatesTokenCount", 0),
+                    "total_tokens": token_info.get("totalTokenCount", 0),
+                    "prompt_tokens_detail": token_info.get("promptTokensDetails", []),
+                    "candidates_tokens_detail": token_info.get("candidatesTokensDetails", []),
+                }
+                model_used = settings.GEMINI_MODEL
+
 
             return Response({
                 'success': True,
                 'method': 'pdf_direct_to_gemini',
-                'model': settings.GEMINI_MODEL,
+                'provider': provider,
+                'model': model_used,
                 'filename': uploaded_file.name,
                 'file_size_bytes': uploaded_file.size,
                 'processing_time_seconds': processing_time,

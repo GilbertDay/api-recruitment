@@ -170,12 +170,65 @@ def call_gemini_with_pdf(pdf_bytes, prompt):
     }
 
 
-def refine_cv_pdf_direct(pdf_bytes):
+def call_9router_with_pdf(pdf_bytes, prompt):
+    """
+    Kirim PDF ke 9Router (OpenAI-compatible) sebagai base64 image_url.
+    Catatan: Ini adalah format eksperimental.
+    """
+    pdf_b64 = base64.b64encode(pdf_bytes).decode('utf-8')
+    data_uri = f"data:application/pdf;base64,{pdf_b64}"
+
+    payload = {
+        "model": settings.NINEROUTER_MODEL,
+        "messages": [
+            {
+                "role": "user",
+                "content": [
+                    {"type": "text", "text": prompt},
+                    {"type": "image_url", "image_url": {"url": data_uri}}
+                ]
+            }
+        ],
+        "stream": False
+    }
+
+    res = requests.post(
+        f"{settings.NINEROUTER_URL}/v1/chat/completions",
+        headers={
+            "Authorization": f"Bearer {settings.NINEROUTER_API_KEY}",
+            "Content-Type": "application/json"
+        },
+        json=payload
+    )
+
+    data = res.json()
+
+    if "error" in data:
+        raise Exception(f"9Router API Error: {data['error']}")
+
+    content = ""
+    if "choices" in data and len(data["choices"]) > 0:
+        content = data["choices"][0]["message"].get("content", "")
+
+    usage = data.get("usage", {})
+
+    return {
+        "content": content,
+        "usage_metadata": usage,
+        "raw_response": data
+    }
+
+
+def refine_cv_pdf_direct(pdf_bytes, provider="gemini"):
     # Kirim PDF CV langsung ke Gemini tanpa parsing terlebih dahulu.
     # Mengembalikan dict berisi 'refined' (JSON hasil) dan 'token_info' (info penggunaan token).
     
     prompt = build_cv_pdf_direct_prompt()
-    result = call_gemini_with_pdf(pdf_bytes, prompt)
+    
+    if provider == "9router":
+        result = call_9router_with_pdf(pdf_bytes, prompt)
+    else:
+        result = call_gemini_with_pdf(pdf_bytes, prompt)
 
     content = result["content"]
     refined = safe_json_load(clean_json(content))
