@@ -57,6 +57,12 @@ GEMINI_URL = config('GEMINI_URL')
 GEMINI_API_KEY = config('GEMINI_API_KEY')
 GEMINI_MODEL = config('GEMINI_MODEL')
 
+# MiniMax fallback via Sumopod (reuses same proxy as 9Router)
+MINIMAX_MODEL = config('MINIMAX_MODEL', default='MiniMax-M2.7-Highspeed')
+
+# Qdrant knowledge base collection (recruitment, separate from bakpia demo)
+QDRANT_KB_COLLECTION = config('QDRANT_KB_COLLECTION', default='recruitment-kb')
+
 # Application definition
 
 INSTALLED_APPS = [
@@ -69,6 +75,7 @@ INSTALLED_APPS = [
     'apps.rag_upload',
     'apps.ai_chat',
     'apps.pdf_parser',
+    'apps.recruitment',
 ]
 
 MIDDLEWARE = [
@@ -109,8 +116,18 @@ DATABASES = {
     'default': {
         'ENGINE': 'django.db.backends.sqlite3',
         'NAME': BASE_DIR / 'db.sqlite3',
-    }
+    },
+    'recruitment': {
+        'ENGINE': 'django.db.backends.postgresql',
+        'NAME': config('PG_DB'),
+        'USER': config('PG_USER'),
+        'PASSWORD': config('PG_PASSWORD'),
+        'HOST': config('PG_HOST'),
+        'PORT': config('PG_PORT', default='5432'),
+    },
 }
+
+DATABASE_ROUTERS = ['config.db_router.RecruitmentRouter']
 
 
 # Password validation
