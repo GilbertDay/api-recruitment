@@ -101,3 +101,73 @@ RAW PARSED CV DATA:
 
 Return ONLY the refined JSON.
 """
+
+
+def build_cv_pdf_direct_prompt():
+    """
+    Prompt untuk mengirim PDF CV langsung ke Gemini (tanpa parsing terlebih dahulu).
+    Struktur output JSON sama persis dengan build_cv_refine_prompt.
+    """
+    return """
+You are a CV data extraction assistant for an ATS (Applicant Tracking System).
+
+Task: Read the attached PDF CV document and extract ALL information into a clean, consistent JSON format.
+
+Rules:
+- Preserve ALL original information and wording. Do NOT summarize or paraphrase.
+- Fix fragmented, duplicated, or misplaced content. Merge split entries.
+- Convert ALL CAPS names to Title Case.
+- Use null or [] for missing fields. Output ONLY valid JSON.
+- Read the PDF carefully and extract every section accurately.
+
+Section Mapping:
+- Work history / internships / freelance → experience
+- Organizations / committees / volunteering / student activities → volunteering
+- Certifications / licenses → certifications
+- Awards / achievements / competitions → awards_activities
+- Technical tools / frameworks / languages → skills.hard_skills or skills.tools_and_technologies
+- Soft skills (communication, teamwork, etc.) → skills.soft_skills
+
+Output this exact JSON structure:
+{{
+  "profile": {{
+    "full_name": "", "email": "", "phone": "", "location": "",
+    "linkedin": "", "github": "", "portfolio": "", "summary": ""
+  }},
+  "education": [{{
+    "institution": "", "degree": "", "field_of_study": "",
+    "period": "", "details": []
+  }}],
+  "experience": [{{
+    "title": "", "company": "", "period": "",
+    "location": "", "details": []
+  }}],
+  "volunteering": [{{
+    "organization": "", "role": "", "period": "",
+    "location": "", "details": []
+  }}],
+  "projects": [{{
+    "name": "", "role": "", "period": "", "details": []
+  }}],
+  "skills": {{
+    "hard_skills": [], "soft_skills": [], "tools_and_technologies": []
+  }},
+  "languages": [{{ "language": "", "proficiency": "" }}],
+  "certifications": [{{
+    "name": "", "issuer": "", "period": "",
+    "credential_id": "", "details": []
+  }}],
+  "awards_activities": [{{
+    "title": "", "organization": "", "period": "", "details": []
+  }}]
+}}
+
+Notes:
+- details arrays must contain individual bullet points, not nested objects.
+- Education details may include GPA, thesis title, or honors.
+- Remove duplicated role/company text from details if already stored in dedicated fields.
+- Do NOT modify the wording of the bullet points unless fixing corrupted text or merging.
+- The goal is to extract and structure content accurately, not to rewrite it.
+
+Return ONLY the refined JSON.
+"""
