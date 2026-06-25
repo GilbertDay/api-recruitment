@@ -52,19 +52,20 @@ def process_application(biodata, pdf_bytes):
     try:
         # Extract CV — PDF goes to Gemini directly, never to Qdrant
         cv_data = call_pdf_llm_json(pdf_bytes, cv_extraction_prompt())
+        transformed = _transform_cv_data(cv_data)
 
         CvProfile.objects.using("recruitment").create(
             id=uuid.uuid4(),
             application_id=application.id,
-            structured_data=cv_data.get("structured_data", {}),
-            education_history=cv_data.get("education_history"),
-            work_history=cv_data.get("work_history"),
-            skills=cv_data.get("skills"),
+            structured_data=cv_data,
+            education_history=transformed["education_history"],
+            work_history=transformed["work_history"],
+            skills=transformed["skills"],
             processed_at=timezone.now(),
         )
 
         position_name = _get_position_name(position_id)
-        rag_context = _retrieve_rag_context(cv_data, position_id)
+        rag_context = _retrieve_rag_context(cv_data, transformed, position_id)
 
         eval_result = call_llm_json(
             cv_evaluation_prompt(cv_data, position_name, rag_context)
@@ -97,6 +98,38 @@ def process_application(biodata, pdf_bytes):
         raise
 
 
+def _transform_cv_data(cv_data):
+    """Convert LLM output (profile/education/experience/skills keys) to CvProfile text fields."""
+    edu_lines = []
+    for e in cv_data.get("education", []):
+        header = " — ".join(filter(None, [e.get("institution"), e.get("field_of_study"), e.get("degree")]))
+        period = e.get("period", "")
+        line = f"{header} | {period}" if period else header
+        details = "\n".join(f"  - {d}" for d in (e.get("details") or []))
+        edu_lines.append(f"{line}\n{details}".strip())
+
+    work_lines = []
+    for w in cv_data.get("experience", []):
+        header = " — ".join(filter(None, [w.get("title"), w.get("company"), w.get("location")]))
+        period = w.get("period", "")
+        line = f"{header} | {period}" if period else header
+        details = "\n".join(f"  - {d}" for d in (w.get("details") or []))
+        work_lines.append(f"{line}\n{details}".strip())
+
+    skills_dict = cv_data.get("skills", {})
+    all_skills = (
+        skills_dict.get("hard_skills", [])
+        + skills_dict.get("tools_and_technologies", [])
+        + skills_dict.get("soft_skills", [])
+    )
+
+    return {
+        "education_history": "\n\n".join(edu_lines) or None,
+        "work_history": "\n\n".join(work_lines) or None,
+        "skills": ", ".join(filter(None, all_skills)) or None,
+    }
+
+
 def _get_position_name(position_id):
     try:
         return Position.objects.using("recruitment").get(pk=position_id).name
@@ -104,15 +137,10 @@ def _get_position_name(position_id):
         return f"Position {position_id}"
 
 
-def _retrieve_rag_context(cv_data, position_id):
-    """
-    Embed a short CV summary to retrieve relevant knowledge base context.
-    The embedding is ephemeral — used for search only, never upserted.
-    """
-    structured = cv_data.get("structured_data", {})
+def _retrieve_rag_context(cv_data, transformed, position_id):
     query_parts = filter(None, [
-        structured.get("summary", ""),
-        cv_data.get("skills", ""),
+        cv_data.get("profile", {}).get("summary", ""),
+        transformed["skills"],
     ])
     query_text = " ".join(query_parts).strip()
 

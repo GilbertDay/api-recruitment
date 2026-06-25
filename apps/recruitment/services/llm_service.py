@@ -81,25 +81,31 @@ def call_llm_json(prompt):
 
 def _call_gemini_with_pdf(pdf_bytes, prompt):
     pdf_b64 = base64.b64encode(pdf_bytes).decode("utf-8")
-    url = f"{_gemini_base_url()}/models/{settings.GEMINI_MODEL}:generateContent?key={settings.GEMINI_API_KEY}"
+    data_uri = f"data:application/pdf;base64,{pdf_b64}"
     res = requests.post(
-        url,
-        json={
-            "contents": [{
-                "parts": [
-                    {"text": prompt},
-                    {"inline_data": {"mime_type": "application/pdf", "data": pdf_b64}},
-                ]
-            }]
+        f"{settings.NINEROUTER_URL}/chat/completions",
+        headers={
+            "Authorization": f"Bearer {settings.NINEROUTER_API_KEY}",
+            "Content-Type": "application/json",
         },
-        headers={"Content-Type": "application/json"},
+        json={
+            "model": settings.NINEROUTER_MODEL,
+            "messages": [{
+                "role": "user",
+                "content": [
+                    {"type": "text", "text": prompt},
+                    {"type": "image_url", "image_url": {"url": data_uri}},
+                ],
+            }],
+            "stream": False,
+        },
         timeout=120,
     )
     res.raise_for_status()
     data = res.json()
     if "error" in data:
         raise Exception(f"Gemini PDF error: {data['error']}")
-    return data["candidates"][0]["content"]["parts"][0]["text"]
+    return data["choices"][0]["message"]["content"]
 
 
 def _extract_pdf_text(pdf_bytes):
