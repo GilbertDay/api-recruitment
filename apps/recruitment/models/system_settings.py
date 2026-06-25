@@ -2,10 +2,15 @@ from django.db import models
 
 
 class SystemSetting(models.Model):
-    key = models.CharField(max_length=255, unique=True)
-    value = models.TextField()
-    created_at = models.DateTimeField(auto_now_add=True)
-    updated_at = models.DateTimeField(auto_now=True)
+    id = models.UUIDField(primary_key=True)
+    default_cv_threshold = models.DecimalField(max_digits=5, decimal_places=2, default=0)
+    default_psychotest_threshold = models.DecimalField(max_digits=5, decimal_places=2, default=0)
+    default_technical_threshold = models.DecimalField(max_digits=5, decimal_places=2, default=0)
+    default_cv_weight = models.DecimalField(max_digits=5, decimal_places=2, default=0)
+    default_psychotest_weight = models.DecimalField(max_digits=5, decimal_places=2, default=0)
+    default_technical_weight = models.DecimalField(max_digits=5, decimal_places=2, default=0)
+    default_threshold_highly_recommended = models.DecimalField(max_digits=5, decimal_places=2, default=80)
+    updated_at = models.DateTimeField()
 
     class Meta:
         managed = False

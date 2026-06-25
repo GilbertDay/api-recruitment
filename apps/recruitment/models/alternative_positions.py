@@ -2,12 +2,11 @@ from django.db import models
 
 
 class AlternativePosition(models.Model):
-    application_id = models.BigIntegerField()
-    position_id = models.BigIntegerField()
-    similarity_score = models.FloatField()
-    reasoning = models.TextField(blank=True, default='')
-    rank = models.IntegerField(default=1)
-    created_at = models.DateTimeField(auto_now_add=True)
+    id = models.UUIDField(primary_key=True)
+    application_id = models.UUIDField()
+    position_id = models.UUIDField()
+    similarity_score = models.DecimalField(max_digits=5, decimal_places=2)
+    recommendation_reason = models.TextField()
 
     class Meta:
         managed = False

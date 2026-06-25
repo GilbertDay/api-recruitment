@@ -2,14 +2,13 @@ from django.db import models
 
 
 class InitialScreeningResult(models.Model):
-    application_id = models.BigIntegerField()
-    initial_score = models.FloatField()
-    reasoning = models.TextField(blank=True, default='')
-    strengths = models.JSONField(default=list)
-    areas_of_concern = models.JSONField(default=list)
-    ranking = models.IntegerField(null=True, blank=True)
-    created_at = models.DateTimeField(auto_now_add=True)
-    updated_at = models.DateTimeField(auto_now=True)
+    id = models.UUIDField(primary_key=True)
+    application_id = models.UUIDField(unique=True)
+    cv_match_score = models.DecimalField(max_digits=5, decimal_places=2)
+    initial_rank = models.IntegerField(null=True, blank=True)
+    ai_reasoning = models.TextField()
+    retrieval_context = models.JSONField()
+    evaluated_at = models.DateTimeField()
 
     class Meta:
         managed = False

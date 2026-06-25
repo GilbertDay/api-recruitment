@@ -2,13 +2,21 @@ from django.db import models
 
 
 class FinalResult(models.Model):
-    application_id = models.BigIntegerField()
-    final_score = models.FloatField()
-    recommendation = models.CharField(max_length=50)
-    component_scores = models.JSONField(default=dict)
-    reasoning = models.TextField(blank=True, default='')
-    created_at = models.DateTimeField(auto_now_add=True)
-    updated_at = models.DateTimeField(auto_now=True)
+    id = models.UUIDField(primary_key=True)
+    application_id = models.UUIDField(unique=True)
+    final_score = models.DecimalField(max_digits=5, decimal_places=2)
+    final_rank = models.IntegerField(null=True, blank=True)
+    system_category = models.CharField(max_length=30)
+    final_category = models.CharField(max_length=30)
+    threshold_failed = models.BooleanField(default=False)
+    failed_components = models.JSONField(null=True, blank=True)
+    ai_final_reasoning = models.TextField()
+    component_score_breakdown = models.JSONField()
+    is_overridden = models.BooleanField(default=False)
+    overridden_by_hr_id = models.UUIDField(null=True, blank=True)
+    override_reason = models.TextField(null=True, blank=True)
+    evaluated_at = models.DateTimeField()
+    overridden_at = models.DateTimeField(null=True, blank=True)
 
     class Meta:
         managed = False

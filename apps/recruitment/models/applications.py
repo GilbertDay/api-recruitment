@@ -2,12 +2,12 @@ from django.db import models
 
 
 class Application(models.Model):
-    candidate_id = models.BigIntegerField()
-    position_id = models.BigIntegerField()
-    status = models.CharField(max_length=50, default='pending')
+    id = models.UUIDField(primary_key=True)
+    candidate_id = models.UUIDField()
+    position_id = models.UUIDField()
+    cv_file_path = models.CharField(max_length=255)
+    stage_status = models.CharField(max_length=30, default='screening')
     applied_at = models.DateTimeField()
-    created_at = models.DateTimeField(auto_now_add=True)
-    updated_at = models.DateTimeField(auto_now=True)
 
     class Meta:
         managed = False
