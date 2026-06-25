@@ -1,4 +1,5 @@
 import logging
+import uuid
 from collections import defaultdict
 
 from ..models import AlternativePosition, CvProfile, Position, Application
@@ -32,7 +33,7 @@ def recommend_alternative_positions(application_id):
         logger.warning("CvProfile not found for application_id=%s", application_id)
         return []
 
-    cv_text = _serialize_cv(cv_profile.cv_refined or {})
+    cv_text = _serialize_cv(cv_profile)
     if not cv_text.strip():
         return []
 
@@ -85,51 +86,34 @@ def recommend_alternative_positions(application_id):
             continue
         sim_score = position_scores.get(pos_id, 0.0)
         AlternativePosition.objects.using("recruitment").create(
+            id=uuid.uuid4(),
             application_id=application_id,
             position_id=pos_id,
             similarity_score=round(sim_score, 4),
-            reasoning=item.get("fit_reasoning", ""),
-            rank=rank,
+            recommendation_reason=item.get("fit_reasoning", ""),
         )
         saved.append({
             "position_id": pos_id,
             "position_name": _get_position_name(pos_id),
             "similarity_score": round(sim_score, 4),
-            "reasoning": item.get("fit_reasoning", ""),
-            "rank": rank,
+            "recommendation_reason": item.get("fit_reasoning", ""),
         })
 
     return saved
 
 
-def _serialize_cv(cv_refined):
-    """Convert cv_refined to narrative text for embedding query."""
-    profile = cv_refined.get("profile", {})
-    skills = cv_refined.get("skills", {})
-    experience = cv_refined.get("experience", [])
-    education = cv_refined.get("education", [])
-
+def _serialize_cv(cv_profile):
+    """Serialize cv_profile fields to narrative text for ephemeral embedding query."""
+    data = cv_profile.structured_data or {}
     parts = []
-    if profile.get("summary"):
-        parts.append(f"Summary: {profile['summary']}")
-
-    hard = skills.get("hard_skills", []) + skills.get("tools_and_technologies", [])
-    if hard:
-        parts.append(f"Technical Skills: {', '.join(hard)}")
-
-    soft = skills.get("soft_skills", [])
-    if soft:
-        parts.append(f"Soft Skills: {', '.join(soft)}")
-
-    for exp in experience[:3]:
-        parts.append(f"Experience: {exp.get('title', '')} at {exp.get('company', '')}")
-
-    for edu in education[:2]:
-        parts.append(
-            f"Education: {edu.get('degree', '')} {edu.get('field_of_study', '')} "
-            f"from {edu.get('institution', '')}"
-        )
-
+    if data.get("summary"):
+        parts.append(f"Summary: {data['summary']}")
+    if cv_profile.skills:
+        parts.append(f"Skills: {cv_profile.skills}")
+    if cv_profile.work_history:
+        parts.append(cv_profile.work_history)
+    if cv_profile.education_history:
+        parts.append(cv_profile.education_history)
     return "\n".join(parts)
 
 

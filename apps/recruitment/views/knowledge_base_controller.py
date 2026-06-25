@@ -40,9 +40,9 @@ class KnowledgeBaseSyncController(APIView):
 
         try:
             result = sync_knowledge_base(
-                kb_content_id=int(data["knowledge_base_content_id"]),
+                kb_content_id=data["knowledge_base_content_id"],
                 content_text=str(data["content_text"]),
-                position_id=int(data["position_id"]),
+                position_id=data["position_id"],
                 category=category,
             )
             return Response({"success": True, **result}, status=200)

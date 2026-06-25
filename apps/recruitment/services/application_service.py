@@ -1,4 +1,5 @@
 import logging
+import uuid
 
 from django.utils import timezone
 
@@ -18,73 +19,81 @@ def process_application(biodata, pdf_bytes):
     Submit lamaran + initial screening pipeline.
 
     1. Create Candidate + Application records
-    2. Extract CV from PDF via Gemini multimodal (fallback: text extraction → MiniMax)
-    3. Save CvProfile with cv_refined JSON
+    2. Extract CV from PDF via Gemini multimodal
+    3. Save CvProfile (structured_data, education_history, work_history, skills)
     4. RAG retrieval for position context (all 4 categories)
     5. LLM evaluation → cv_match_score + reasoning
     6. Save InitialScreeningResult
-    7. Update application status
+    7. Update application stage_status
 
     CV bytes are never embedded or upserted to Qdrant.
     Returns dict with application_id and screening results.
     """
-    position_id = int(biodata["position_id"])
+    position_id = biodata["position_id"]
 
     candidate = Candidate.objects.using("recruitment").create(
+        id=uuid.uuid4(),
         full_name=biodata["full_name"],
         email=biodata["email"],
-        phone=biodata.get("phone", ""),
-        address=biodata.get("address", ""),
+        phone=biodata.get("phone"),
+        social_media_links=biodata.get("social_media_links"),
+        created_at=timezone.now(),
     )
 
     application = Application.objects.using("recruitment").create(
+        id=uuid.uuid4(),
         candidate_id=candidate.id,
         position_id=position_id,
-        status="pending",
+        cv_file_path=biodata.get("cv_file_path", ""),
+        stage_status="screening",
         applied_at=timezone.now(),
     )
 
     try:
         # Extract CV — PDF goes to Gemini directly, never to Qdrant
-        cv_refined = call_pdf_llm_json(pdf_bytes, cv_extraction_prompt())
+        cv_data = call_pdf_llm_json(pdf_bytes, cv_extraction_prompt())
 
         CvProfile.objects.using("recruitment").create(
+            id=uuid.uuid4(),
             application_id=application.id,
-            cv_refined=cv_refined,
+            structured_data=cv_data.get("structured_data", {}),
+            education_history=cv_data.get("education_history"),
+            work_history=cv_data.get("work_history"),
+            skills=cv_data.get("skills"),
+            processed_at=timezone.now(),
         )
 
         position_name = _get_position_name(position_id)
-        rag_context = _retrieve_rag_context(cv_refined, position_id)
+        rag_context = _retrieve_rag_context(cv_data, position_id)
 
         eval_result = call_llm_json(
-            cv_evaluation_prompt(cv_refined, position_name, rag_context)
+            cv_evaluation_prompt(cv_data, position_name, rag_context)
         )
 
-        initial_score = float(eval_result.get("cv_match_score", 0))
+        cv_match_score = float(eval_result.get("cv_match_score", 0))
 
         InitialScreeningResult.objects.using("recruitment").create(
+            id=uuid.uuid4(),
             application_id=application.id,
-            initial_score=initial_score,
-            reasoning=eval_result.get("reasoning", ""),
-            strengths=eval_result.get("strengths", []),
-            areas_of_concern=eval_result.get("areas_of_concern", []),
+            cv_match_score=cv_match_score,
+            ai_reasoning=eval_result.get("reasoning", ""),
+            retrieval_context=eval_result.get("retrieval_context", {}),
+            evaluated_at=timezone.now(),
         )
 
-        application.status = "screened"
-        application.save(using="recruitment")
+        application.stage_status = "assessment"
+        application.save(using="recruitment", update_fields=["stage_status"])
 
         return {
             "application_id": application.id,
             "candidate_id": candidate.id,
-            "cv_match_score": initial_score,
+            "cv_match_score": cv_match_score,
             "reasoning": eval_result.get("reasoning", ""),
-            "strengths": eval_result.get("strengths", []),
-            "areas_of_concern": eval_result.get("areas_of_concern", []),
         }
 
     except Exception:
-        application.status = "failed"
-        application.save(using="recruitment")
+        application.stage_status = "rejected"
+        application.save(using="recruitment", update_fields=["stage_status"])
         raise
 
 
@@ -95,18 +104,17 @@ def _get_position_name(position_id):
         return f"Position {position_id}"
 
 
-def _retrieve_rag_context(cv_refined, position_id):
+def _retrieve_rag_context(cv_data, position_id):
     """
     Embed a short CV summary to retrieve relevant knowledge base context.
     The embedding is ephemeral — used for search only, never upserted.
     """
-    profile = cv_refined.get("profile", {})
-    skills = cv_refined.get("skills", {})
-    query_text = " ".join([
-        profile.get("summary", ""),
-        " ".join(skills.get("hard_skills", [])),
-        " ".join(skills.get("tools_and_technologies", [])),
-    ]).strip()
+    structured = cv_data.get("structured_data", {})
+    query_parts = filter(None, [
+        structured.get("summary", ""),
+        cv_data.get("skills", ""),
+    ])
+    query_text = " ".join(query_parts).strip()
 
     if not query_text:
         return ""

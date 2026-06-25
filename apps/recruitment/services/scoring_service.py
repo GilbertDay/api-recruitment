@@ -1,4 +1,7 @@
 import logging
+import uuid
+
+from django.utils import timezone
 
 from ..models import (
     Application, CvProfile, InitialScreeningResult,
@@ -40,20 +43,20 @@ def calculate_final_score(application_id):
         screening = InitialScreeningResult.objects.using("recruitment").get(
             application_id=application_id
         )
-        cv_score = float(screening.initial_score)
+        cv_score = float(screening.cv_match_score)
     except InitialScreeningResult.DoesNotExist:
         raise ValueError("InitialScreeningResult not found — run initial screening first")
 
-    assessments = {
-        a.type: float(a.score)
-        for a in AssessmentResult.objects.using("recruitment").filter(
+    try:
+        assessment = AssessmentResult.objects.using("recruitment").get(
             application_id=application_id
         )
-    }
+    except AssessmentResult.DoesNotExist:
+        assessment = None
 
-    w_cv = float(weights.weight_cv)
-    w_psy = float(weights.weight_psychotest)
-    w_tech = float(weights.weight_technical)
+    w_cv = float(weights.cv_weight or 0)
+    w_psy = float(weights.psychotest_weight or 0)
+    w_tech = float(weights.technical_weight or 0)
 
     # Build active components only (weight > 0)
     components = {}
@@ -61,23 +64,23 @@ def calculate_final_score(application_id):
         components["cv"] = {
             "weight": w_cv,
             "score": cv_score,
-            "threshold": float(weights.threshold_cv),
+            "threshold": float(weights.cv_min_threshold or 0),
         }
     if w_psy > 0:
-        if "psychotest" not in assessments:
-            raise ValueError("Psychotest score missing but weight_psychotest > 0")
+        if assessment is None or assessment.psychotest_score is None:
+            raise ValueError("Psychotest score missing but psychotest_weight > 0")
         components["psychotest"] = {
             "weight": w_psy,
-            "score": assessments["psychotest"],
-            "threshold": float(weights.threshold_psychotest),
+            "score": float(assessment.psychotest_score),
+            "threshold": float(weights.psychotest_min_threshold or 0),
         }
     if w_tech > 0:
-        if "technical" not in assessments:
-            raise ValueError("Technical test score missing but weight_technical > 0")
+        if assessment is None or assessment.technical_score is None:
+            raise ValueError("Technical test score missing but technical_weight > 0")
         components["technical"] = {
             "weight": w_tech,
-            "score": assessments["technical"],
-            "threshold": float(weights.threshold_technical),
+            "score": float(assessment.technical_score),
+            "threshold": float(weights.technical_min_threshold or 0),
         }
 
     # Step 1 — threshold check
@@ -135,21 +138,34 @@ def calculate_final_score(application_id):
         for name, c in components.items()
     }
 
+    category_map = {
+        "Not Recommended": "not_recommended",
+        "Recommended": "recommended",
+        "Highly Recommended": "highly_recommended",
+    }
+    system_category = category_map.get(recommendation, recommendation)
+
     FinalResult.objects.using("recruitment").create(
+        id=uuid.uuid4(),
         application_id=application_id,
         final_score=final_score,
-        recommendation=recommendation,
-        component_scores=component_scores,
-        reasoning=reasoning,
+        system_category=system_category,
+        final_category=system_category,
+        threshold_failed=failing_component is not None,
+        failed_components=[failing_component] if failing_component else [],
+        ai_final_reasoning=reasoning,
+        component_score_breakdown=component_scores,
+        evaluated_at=timezone.now(),
     )
 
-    application.status = "final_scored"
-    application.save(using="recruitment")
+    application.stage_status = "completed"
+    application.save(using="recruitment", update_fields=["stage_status"])
 
     return {
         "application_id": application_id,
         "final_score": final_score,
         "recommendation": recommendation,
+        "system_category": system_category,
         "component_scores": component_scores,
         "reasoning": reasoning,
         "failing_component": failing_component,
@@ -159,8 +175,8 @@ def calculate_final_score(application_id):
 def _get_highly_recommended_threshold(weights):
     """
     Priority:
-    1. evaluation_weights.threshold_highly_recommended (per-position, if not null)
-    2. system_settings key='threshold_highly_recommended' (global default)
+    1. evaluation_weights.threshold_highly_recommended (per-position)
+    2. system_settings.default_threshold_highly_recommended (global)
     3. Hard-coded fallback: 80
     """
     thr = getattr(weights, "threshold_highly_recommended", None)
@@ -168,12 +184,12 @@ def _get_highly_recommended_threshold(weights):
         return float(thr)
 
     try:
-        setting = SystemSetting.objects.using("recruitment").get(
-            key="threshold_highly_recommended"
-        )
-        return float(setting.value)
-    except (SystemSetting.DoesNotExist, ValueError):
-        return 80.0
+        setting = SystemSetting.objects.using("recruitment").first()
+        if setting:
+            return float(setting.default_threshold_highly_recommended)
+    except Exception:
+        pass
+    return 80.0
 
 
 def _get_position_name(position_id):
@@ -199,17 +215,13 @@ def _retrieve_eval_context(position_id):
 
 def _build_candidate_summary(application_id):
     try:
-        cv_profile = CvProfile.objects.using("recruitment").get(application_id=application_id)
-        cv = cv_profile.cv_refined or {}
-        p = cv.get("profile", {})
-        skills = cv.get("skills", {})
-        exp = cv.get("experience", [])
-        hard = skills.get("hard_skills", []) + skills.get("tools_and_technologies", [])
+        cv = CvProfile.objects.using("recruitment").get(application_id=application_id)
+        data = cv.structured_data or {}
         return "\n".join(filter(None, [
-            f"Nama: {p.get('full_name', '')}",
-            f"Summary: {p.get('summary', '')}",
-            f"Skills: {', '.join(hard)}" if hard else "",
-            f"Pengalaman: {len(exp)} posisi",
+            f"Nama: {data.get('full_name', '')}",
+            f"Summary: {data.get('summary', '')}",
+            f"Skills: {cv.skills}" if cv.skills else "",
+            f"Pengalaman:\n{cv.work_history}" if cv.work_history else "",
         ]))
     except Exception:
         return f"Kandidat application_id={application_id}"

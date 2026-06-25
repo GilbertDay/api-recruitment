@@ -22,7 +22,7 @@ class FinalScoringController(APIView):
             result = calculate_final_score(application_id)
 
             alternative_positions = []
-            if result["recommendation"] == "Not Recommended":
+            if result["system_category"] == "not_recommended":
                 try:
                     alternative_positions = recommend_alternative_positions(application_id)
                 except Exception as e:

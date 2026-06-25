@@ -39,20 +39,13 @@ class ApplicationController(APIView):
                 status=400,
             )
 
-        try:
-            position_id = int(request.data["position_id"])
-        except (ValueError, TypeError):
-            return Response(
-                {"success": False, "error": "position_id harus integer."},
-                status=400,
-            )
-
         biodata = {
             "full_name": request.data["full_name"],
             "email": request.data["email"],
-            "phone": request.data.get("phone", ""),
-            "address": request.data.get("address", ""),
-            "position_id": position_id,
+            "phone": request.data.get("phone") or None,
+            "position_id": request.data["position_id"],
+            "cv_file_path": request.data.get("cv_file_path", ""),
+            "social_media_links": request.data.get("social_media_links"),
         }
 
         try:
