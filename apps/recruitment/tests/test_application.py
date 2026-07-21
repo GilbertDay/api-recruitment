@@ -117,8 +117,8 @@ class ApplicationEndpointHappyPathTest(TestCase):
         self.assertIn("Gemini API unreachable", resp.json()["error"])
 
 
-class OptionBLogicTest(TestCase):
-    """Unit tests for Option B scoring logic in scoring_service."""
+class ThresholdPerKomponenTest(TestCase):
+    """Unit tests untuk mekanisme threshold per komponen di scoring_service."""
 
     def _make_weights(self, **kwargs):
         m = MagicMock()

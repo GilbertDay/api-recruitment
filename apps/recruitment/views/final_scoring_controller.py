@@ -12,7 +12,7 @@ class FinalScoringController(APIView):
     POST /api/final-scoring/<application_id>
     From Laravel: trigger final scoring.
     - Reads: initial_screening_results, assessment_results, evaluation_weights
-    - Applies Option B threshold check (skips components with weight == 0)
+    - Jalankan mekanisme threshold per komponen (skip komponen berbobot 0)
     - Writes: final_results, updates application.status
     - If Not Recommended: runs alternative position recommendation → alternative_positions
     """

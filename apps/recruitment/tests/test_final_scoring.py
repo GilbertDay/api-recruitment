@@ -93,8 +93,8 @@ class FinalScoringEndpointTest(TestCase):
         self.assertFalse(resp.json()["success"])
 
 
-class OptionBWeightZeroTest(TestCase):
-    """Unit tests specifically for Option B zero-weight skip behavior."""
+class WeightZeroSkipTest(TestCase):
+    """Unit tests untuk mekanisme threshold per komponen — skip komponen berbobot 0."""
 
     def _run_scoring(self, weight_cv, weight_psy, weight_tech,
                      thr_cv, thr_psy, thr_tech,

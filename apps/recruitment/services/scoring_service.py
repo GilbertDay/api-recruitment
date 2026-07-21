@@ -19,13 +19,13 @@ EVAL_CATEGORIES = ["evaluation_criteria", "requirement"]
 
 def calculate_final_score(application_id):
     """
-    Final scoring with Option B threshold check.
+    Final scoring dengan mekanisme threshold per komponen.
 
-    Option B rules:
-    - Components with weight == 0 are SKIPPED entirely (not checked against threshold).
-    - If ANY active (weight > 0) component scores below its threshold → "Not Recommended",
-      regardless of the weighted final score.
-    - Final score uses only active components; weights are renormalized so they sum to 100%.
+    Aturan:
+    - Komponen berbobot 0 di-skip (tidak dicek threshold, tidak masuk rata-rata).
+    - Jika ANY komponen aktif (bobot > 0) di bawah threshold → "Not Recommended",
+      terlepas dari final score rata-rata berbobot.
+    - Final score hanya dari komponen aktif; bobot dinormalisasi ulang agar total 100%.
 
     Reads: Application, InitialScreeningResult, AssessmentResult, EvaluationWeight, CvProfile
     Writes: FinalResult, updates Application.status
@@ -83,16 +83,13 @@ def calculate_final_score(application_id):
             "threshold": float(weights.technical_min_threshold or 0),
         }
 
-    # Step 1 — threshold check
-    # Any active component below its minimum threshold → Not Recommended.
-    # Zero-weight components are already excluded from `components`.
-    failing_component = None
-    for name, comp in components.items():
-        if comp["score"] < comp["threshold"]:
-            failing_component = name
-            break
+    # Step 1 — threshold gate per komponen
+    # Setiap komponen aktif dicek terhadap threshold-nya. Komponen berbobot 0 sudah di-skip.
+    failing_components = [
+        name for name, comp in components.items() if comp["score"] < comp["threshold"]
+    ]
 
-    # Step 2 — weighted final score (always calculated; recorded even for Not Recommended)
+    # Step 2 — weighted final score (selalu dihitung; dicatat bahkan untuk Not Recommended)
     total_weight = sum(c["weight"] for c in components.values())
     if total_weight > 0:
         final_score = round(
@@ -103,8 +100,8 @@ def calculate_final_score(application_id):
         final_score = 0.0
 
     # Step 3 — determine recommendation category
-    if failing_component is not None:
-        # A component failed its threshold → Not Recommended regardless of final_score
+    if failing_components:
+        # Gagal ≥1 threshold gate → Not Recommended, terlepas dari final_score
         recommendation = "Not Recommended"
     else:
         threshold_hr = _get_highly_recommended_threshold(weights)
@@ -121,7 +118,7 @@ def calculate_final_score(application_id):
             {
                 "components": components,
                 "final_score": final_score,
-                "failing_component": failing_component,
+                "failing_components": failing_components,
             },
             recommendation,
             rag_context,
@@ -151,8 +148,8 @@ def calculate_final_score(application_id):
         final_score=final_score,
         system_category=system_category,
         final_category=system_category,
-        threshold_failed=failing_component is not None,
-        failed_components=[failing_component] if failing_component else [],
+        threshold_failed=bool(failing_components),
+        failed_components=failing_components,
         ai_final_reasoning=reasoning,
         component_score_breakdown=component_scores,
         evaluated_at=timezone.now(),
@@ -168,7 +165,7 @@ def calculate_final_score(application_id):
         "system_category": system_category,
         "component_scores": component_scores,
         "reasoning": reasoning,
-        "failing_component": failing_component,
+        "failing_components": failing_components,
     }
 
 
@@ -177,7 +174,7 @@ def _get_highly_recommended_threshold(weights):
     Priority:
     1. evaluation_weights.threshold_highly_recommended (per-position)
     2. system_settings.default_threshold_highly_recommended (global)
-    3. Hard-coded fallback: 80
+    3. Hard-coded fallback: 85
     """
     thr = getattr(weights, "threshold_highly_recommended", None)
     if thr is not None:
@@ -189,7 +186,7 @@ def _get_highly_recommended_threshold(weights):
             return float(setting.default_threshold_highly_recommended)
     except Exception:
         pass
-    return 80.0
+    return 85.0
 
 
 def _get_position_name(position_id):
