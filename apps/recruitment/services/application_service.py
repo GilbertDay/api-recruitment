@@ -14,19 +14,27 @@ logger = logging.getLogger(__name__)
 ALL_KB_CATEGORIES = ["job_description", "competency", "requirement", "evaluation_criteria"]
 
 
-def process_application(biodata, pdf_bytes):
+def extract_cv(pdf_bytes):
+    """
+    Kirim PDF ke Gemini → return structured JSON.
+    Tidak simpan ke DB — hanya untuk autocomplete form di FE.
+    """
+    return call_pdf_llm_json(pdf_bytes, cv_extraction_prompt())
+
+
+def process_application(biodata, cv_data):
     """
     Submit lamaran + initial screening pipeline.
 
     1. Create Candidate + Application records
-    2. Extract CV from PDF via Gemini multimodal
-    3. Save CvProfile (structured_data, education_history, work_history, skills)
-    4. RAG retrieval for position context (all 4 categories)
-    5. LLM evaluation → cv_match_score + reasoning
-    6. Save InitialScreeningResult
-    7. Update application stage_status
+    2. Save CvProfile dari cv_data (structured JSON dari FE)
+    3. RAG retrieval for position context (all 4 categories)
+    4. LLM evaluation → cv_match_score + reasoning
+    5. Save InitialScreeningResult
+    6. Update application stage_status
 
-    CV bytes are never embedded or upserted to Qdrant.
+    cv_data: structured JSON matching skema LLM output (dikirim FE, bukan diproses ulang).
+    CV bytes tidak pernah di-embed atau di-upsert ke Qdrant.
     Returns dict with application_id and screening results.
     """
     position_id = biodata["position_id"]
@@ -50,8 +58,6 @@ def process_application(biodata, pdf_bytes):
     )
 
     try:
-        # Extract CV — PDF goes to Gemini directly, never to Qdrant
-        cv_data = call_pdf_llm_json(pdf_bytes, cv_extraction_prompt())
         transformed = _transform_cv_data(cv_data)
 
         CvProfile.objects.using("recruitment").create(
