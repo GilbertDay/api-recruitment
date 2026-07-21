@@ -1,3 +1,4 @@
+import json
 import logging
 import uuid
 
@@ -39,14 +40,22 @@ def process_application(biodata, cv_data):
     """
     position_id = biodata["position_id"]
 
-    candidate = Candidate.objects.using("recruitment").create(
-        id=uuid.uuid4(),
-        full_name=biodata["full_name"],
-        email=biodata["email"],
-        phone=biodata.get("phone"),
-        social_media_links=biodata.get("social_media_links"),
-        created_at=timezone.now(),
-    )
+    candidate = Candidate.objects.using("recruitment").filter(email=biodata["email"]).first()
+    if candidate:
+        already_applied = Application.objects.using("recruitment").filter(
+            candidate_id=candidate.id, position_id=position_id
+        ).exists()
+        if already_applied:
+            raise ValueError(f"Kandidat dengan email {biodata['email']} sudah melamar posisi ini.")
+    else:
+        candidate = Candidate.objects.using("recruitment").create(
+            id=uuid.uuid4(),
+            full_name=biodata["full_name"],
+            email=biodata["email"],
+            phone=biodata.get("phone"),
+            social_media_links=biodata.get("social_media_links"),
+            created_at=timezone.now(),
+        )
 
     application = Application.objects.using("recruitment").create(
         id=uuid.uuid4(),
@@ -105,22 +114,8 @@ def process_application(biodata, cv_data):
 
 
 def _transform_cv_data(cv_data):
-    """Convert LLM output (profile/education/experience/skills keys) to CvProfile text fields."""
-    edu_lines = []
-    for e in cv_data.get("education", []):
-        header = " — ".join(filter(None, [e.get("institution"), e.get("field_of_study"), e.get("degree")]))
-        period = e.get("period", "")
-        line = f"{header} | {period}" if period else header
-        details = "\n".join(f"  - {d}" for d in (e.get("details") or []))
-        edu_lines.append(f"{line}\n{details}".strip())
-
-    work_lines = []
-    for w in cv_data.get("experience", []):
-        header = " — ".join(filter(None, [w.get("title"), w.get("company"), w.get("location")]))
-        period = w.get("period", "")
-        line = f"{header} | {period}" if period else header
-        details = "\n".join(f"  - {d}" for d in (w.get("details") or []))
-        work_lines.append(f"{line}\n{details}".strip())
+    education = cv_data.get("education") or []
+    experience = cv_data.get("experience") or []
 
     skills_dict = cv_data.get("skills", {})
     all_skills = (
@@ -130,8 +125,8 @@ def _transform_cv_data(cv_data):
     )
 
     return {
-        "education_history": "\n\n".join(edu_lines) or None,
-        "work_history": "\n\n".join(work_lines) or None,
+        "education_history": json.dumps(education, ensure_ascii=False) if education else None,
+        "work_history": json.dumps(experience, ensure_ascii=False) if experience else None,
         "skills": ", ".join(filter(None, all_skills)) or None,
     }
 

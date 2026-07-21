@@ -1,5 +1,6 @@
 import traceback
 
+from django.db import IntegrityError
 from rest_framework.parsers import JSONParser, MultiPartParser
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -44,6 +45,8 @@ class ApplicationController(APIView):
         try:
             result = process_application(biodata, cv_data)
             return Response({"success": True, **result}, status=201)
+        except ValueError as e:
+            return Response({"success": False, "error": str(e)}, status=409)
         except Exception as e:
             return Response(
                 {
