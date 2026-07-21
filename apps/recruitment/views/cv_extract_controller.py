@@ -1,5 +1,6 @@
 import traceback
 
+from django.conf import settings
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
@@ -25,9 +26,9 @@ class CvExtractController(APIView):
                 {"success": False, "error": "File harus berformat PDF."},
                 status=400,
             )
-        if file.size > 20 * 1024 * 1024:
+        if file.size > 10 * 1024 * 1024:
             return Response(
-                {"success": False, "error": "Ukuran file maksimal 20MB."},
+                {"success": False, "error": "Ukuran file maksimal 10MB."},
                 status=400,
             )
 
