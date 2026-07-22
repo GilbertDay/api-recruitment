@@ -39,7 +39,7 @@ class KnowledgeSyncEndpointValidationTest(TestCase):
         ]
         for cat in valid_categories:
             with patch("apps.recruitment.views.knowledge_base_controller.sync_knowledge_base") as mock_sync:
-                mock_sync.return_value = {"chunks_created": 3, "qdrant_point_ids": ["a", "b", "c"]}
+                mock_sync.return_value = {"chunks_created": 3}
                 resp = self._post({
                     "knowledge_base_content_id": 1,
                     "content_text": "text content here",
@@ -54,57 +54,39 @@ class KnowledgeSyncServiceTest(TestCase):
     """Unit tests for knowledge_sync_service.sync_knowledge_base."""
 
     @patch("apps.recruitment.services.knowledge_sync_service.upsert_knowledge_base")
-    @patch("apps.recruitment.services.knowledge_sync_service.delete_points_by_ids")
     @patch("apps.recruitment.services.knowledge_sync_service.get_embedding")
-    @patch("apps.recruitment.services.knowledge_sync_service.KnowledgeBaseContent.objects")
-    def test_happy_path_creates_chunks(self, mock_kb_obj, mock_embed, mock_delete, mock_upsert):
-        kb_mock = MagicMock()
-        kb_mock.qdrant_point_ids = None
-        mock_kb_obj.using.return_value.get.return_value = kb_mock
-
+    def test_happy_path_creates_chunks(self, mock_embed, mock_upsert):
         mock_embed.return_value = [0.1] * 768
-        mock_upsert.return_value = ["id1", "id2", "id3"]
+        mock_upsert.return_value = 3
 
         from apps.recruitment.services.knowledge_sync_service import sync_knowledge_base
         result = sync_knowledge_base(1, "Some content text for the knowledge base", 1, "job_description")
 
         self.assertEqual(result["chunks_created"], 3)
-        self.assertEqual(result["qdrant_point_ids"], ["id1", "id2", "id3"])
-        self.assertEqual(kb_mock.sync_status, "synced")
-        self.assertEqual(kb_mock.chunk_count, 3)
-        mock_delete.assert_not_called()  # No old IDs to delete
+        mock_upsert.assert_called_once()
 
     @patch("apps.recruitment.services.knowledge_sync_service.upsert_knowledge_base")
-    @patch("apps.recruitment.services.knowledge_sync_service.delete_points_by_ids")
     @patch("apps.recruitment.services.knowledge_sync_service.get_embedding")
-    @patch("apps.recruitment.services.knowledge_sync_service.KnowledgeBaseContent.objects")
-    def test_resync_deletes_old_points(self, mock_kb_obj, mock_embed, mock_delete, mock_upsert):
-        kb_mock = MagicMock()
-        kb_mock.qdrant_point_ids = ["old-id-1", "old-id-2"]
-        mock_kb_obj.using.return_value.get.return_value = kb_mock
-
+    def test_resync_calls_upsert_with_content_id(self, mock_embed, mock_upsert):
         mock_embed.return_value = [0.1] * 768
-        mock_upsert.return_value = ["new-id-1"]
+        mock_upsert.return_value = 1
 
         from apps.recruitment.services.knowledge_sync_service import sync_knowledge_base
-        sync_knowledge_base(1, "Updated content", 1, "competency")
+        sync_knowledge_base("content-uuid-123", "Updated content", "pos-uuid-456", "competency")
 
-        mock_delete.assert_called_once_with(["old-id-1", "old-id-2"])
+        mock_upsert.assert_called_once()
+        call_kwargs = mock_upsert.call_args[1]
+        self.assertEqual(call_kwargs["content_id"], "content-uuid-123")
+        self.assertEqual(call_kwargs["position_id"], "pos-uuid-456")
+        self.assertEqual(call_kwargs["category"], "competency")
 
     @patch("apps.recruitment.services.knowledge_sync_service.get_embedding")
-    @patch("apps.recruitment.services.knowledge_sync_service.KnowledgeBaseContent.objects")
-    def test_failed_sync_sets_status(self, mock_kb_obj, mock_embed):
-        kb_mock = MagicMock()
-        kb_mock.qdrant_point_ids = None
-        mock_kb_obj.using.return_value.get.return_value = kb_mock
-
+    def test_failed_embed_raises_exception(self, mock_embed):
         mock_embed.side_effect = Exception("Ollama down")
 
         from apps.recruitment.services.knowledge_sync_service import sync_knowledge_base
         with self.assertRaises(Exception):
             sync_knowledge_base(1, "content", 1, "job_description")
-
-        self.assertEqual(kb_mock.sync_status, "failed")
 
     def test_chunk_text_splits_correctly(self):
         from apps.recruitment.services.knowledge_sync_service import chunk_text

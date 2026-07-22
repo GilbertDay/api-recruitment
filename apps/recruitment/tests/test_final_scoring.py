@@ -261,8 +261,8 @@ class AlternativePositionEphemeralTest(TestCase):
         mock_alt_obj.using.return_value.create.return_value = MagicMock()
 
         from apps.recruitment.services.alternative_position_service import recommend_alternative_positions
-        from apps.recruitment.services import qdrant_service
+        from apps.recruitment.services import pgvector_service
 
-        with patch.object(qdrant_service, "upsert_knowledge_base") as mock_upsert:
+        with patch.object(pgvector_service, "upsert_knowledge_base") as mock_upsert:
             recommend_alternative_positions(10)
             mock_upsert.assert_not_called()
