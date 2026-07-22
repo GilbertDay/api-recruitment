@@ -11,9 +11,9 @@ HEADERS = {
 
 def search_rag(vector):
     res = requests.post(
-        f"{settings.QDRANT_URL}/collections/{settings.QDRANT_COLLECTION}/points/search",
+        f"{settings.QDRANT_URL}/collections/{settings.QDRANT_COLLECTION}/points/query",
         json={
-            "vector": vector,
+            "query": vector,
             "limit": 10,
             "score_threshold": 0.3,
             "with_payload": True
@@ -27,9 +27,9 @@ def search_rag(vector):
 
 def search_cache(vector):
     res = requests.post(
-        f"{settings.QDRANT_URL}/collections/{settings.QDRANT_CACHE_COLLECTION}/points/search",
+        f"{settings.QDRANT_URL}/collections/{settings.QDRANT_CACHE_COLLECTION}/points/query",
         json={
-            "vector": vector,
+            "query": vector,
             "limit": 1,
             "score_threshold": settings.SEMANTIC_CACHE_THRESHOLD,
             "with_payload": True

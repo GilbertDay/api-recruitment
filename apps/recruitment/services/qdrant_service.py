@@ -91,10 +91,10 @@ def search_knowledge_base(vector, position_id, categories=None, limit=10, score_
         must.append({"key": "category", "match": {"any": categories}})
 
     res = requests.post(
-        _url(f"/collections/{_kb_collection()}/points/search"),
+        _url(f"/collections/{_kb_collection()}/points/query"),
         headers=_headers(),
         json={
-            "vector": vector,
+            "query": vector,
             "limit": limit,
             "score_threshold": score_threshold,
             "filter": {"must": must},
@@ -114,10 +114,10 @@ def search_alternative_positions(vector, limit=50, score_threshold=0.2):
     """
     must = [{"key": "category", "match": {"any": ["job_description", "competency"]}}]
     res = requests.post(
-        _url(f"/collections/{_kb_collection()}/points/search"),
+        _url(f"/collections/{_kb_collection()}/points/query"),
         headers=_headers(),
         json={
-            "vector": vector,
+            "query": vector,
             "limit": limit,
             "score_threshold": score_threshold,
             "filter": {"must": must},
