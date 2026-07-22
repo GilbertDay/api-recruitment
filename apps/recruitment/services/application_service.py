@@ -7,7 +7,7 @@ from django.utils import timezone
 from ..models import Candidate, Application, CvProfile, InitialScreeningResult, Position
 from .llm_service import call_pdf_llm_json, call_llm_json
 from .embedding_service import get_embedding
-from .qdrant_service import search_knowledge_base
+from .pgvector_service import search_knowledge_base
 from .prompt_service import cv_extraction_prompt, cv_evaluation_prompt
 
 logger = logging.getLogger(__name__)

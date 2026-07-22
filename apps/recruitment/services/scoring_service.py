@@ -9,7 +9,7 @@ from ..models import (
 )
 from .llm_service import call_llm_json
 from .embedding_service import get_embedding
-from .qdrant_service import search_knowledge_base
+from .pgvector_service import search_knowledge_base
 from .prompt_service import final_scoring_reasoning_prompt
 
 logger = logging.getLogger(__name__)

@@ -1,10 +1,7 @@
 import logging
 
-from django.utils import timezone
-
-from ..models import KnowledgeBaseContent
 from .embedding_service import get_embedding
-from .qdrant_service import upsert_knowledge_base, delete_points_by_ids
+from .pgvector_service import upsert_knowledge_base
 
 logger = logging.getLogger(__name__)
 
@@ -31,60 +28,28 @@ def chunk_text(text, size=CHUNK_SIZE):
 
 def sync_knowledge_base(kb_content_id, content_text, position_id, category):
     """
-    Sync one knowledge_base_contents row to Qdrant.
+    Sync one knowledge_base_contents row to pgvector.
 
-    1. Delete old Qdrant points if re-sync (using stored qdrant_point_ids)
-    2. Chunk text
-    3. Embed each chunk via nomic-embed-text
-    4. Upsert to Qdrant with payload {position_id, category, text, chunk_index}
-    5. Update knowledge_base_contents: sync_status, chunk_count, qdrant_point_ids, last_synced_at
+    1. Chunk text
+    2. Embed each chunk via nomic-embed-text
+    3. Upsert to knowledge_base_chunks (delete old + insert new, atomic)
 
-    Returns dict with chunks_created and qdrant_point_ids.
+    Returns {"chunks_created": N}.
     """
-    kb = KnowledgeBaseContent.objects.using("recruitment").get(pk=kb_content_id)
+    chunks = chunk_text(content_text)
+    chunks_with_embeddings = []
+    for i, chunk in enumerate(chunks):
+        vector = get_embedding(chunk)
+        if vector:
+            chunks_with_embeddings.append((chunk, vector, i))
 
-    old_ids = kb.qdrant_point_ids or []
-    if old_ids:
-        try:
-            delete_points_by_ids(old_ids)
-        except Exception as e:
-            logger.warning("Failed to delete old Qdrant points: %s", e)
+    if not chunks_with_embeddings:
+        raise ValueError("No valid embeddings generated from content_text")
 
-    kb.sync_status = "syncing"
-    kb.save(using="recruitment", update_fields=["sync_status"])
-
-    try:
-        chunks = chunk_text(content_text)
-        chunks_with_embeddings = []
-        for i, chunk in enumerate(chunks):
-            vector = get_embedding(chunk)
-            if vector:
-                chunks_with_embeddings.append((chunk, vector, i))
-
-        if not chunks_with_embeddings:
-            raise ValueError("No valid embeddings generated from content_text")
-
-        point_ids = upsert_knowledge_base(
-            chunks_with_embeddings,
-            position_id=position_id,
-            category=category,
-            knowledge_base_content_id=kb_content_id,
-        )
-
-        kb.sync_status = "synced"
-        kb.chunk_count = len(point_ids)
-        kb.qdrant_point_ids = point_ids
-        kb.last_synced_at = timezone.now()
-        kb.save(using="recruitment", update_fields=[
-            "sync_status", "chunk_count", "qdrant_point_ids", "last_synced_at"
-        ])
-
-        return {
-            "chunks_created": len(point_ids),
-            "qdrant_point_ids": point_ids,
-        }
-
-    except Exception:
-        kb.sync_status = "failed"
-        kb.save(using="recruitment", update_fields=["sync_status"])
-        raise
+    count = upsert_knowledge_base(
+        chunks_with_embeddings,
+        position_id=position_id,
+        category=category,
+        content_id=kb_content_id,
+    )
+    return {"chunks_created": count}

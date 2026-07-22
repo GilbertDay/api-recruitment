@@ -4,7 +4,7 @@ from collections import defaultdict
 
 from ..models import AlternativePosition, CvProfile, Position, Application
 from .embedding_service import get_embedding
-from .qdrant_service import search_alternative_positions
+from .pgvector_service import search_alternative_positions
 from .llm_service import call_llm_json
 from .prompt_service import alternative_position_prompt
 
