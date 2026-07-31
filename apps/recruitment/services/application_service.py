@@ -138,6 +138,14 @@ def _get_position_name(position_id):
         return f"Position {position_id}"
 
 
+_CATEGORY_LABELS = {
+    "job_description": "Deskripsi Pekerjaan",
+    "competency": "Kompetensi yang Diharapkan",
+    "requirement": "Persyaratan Posisi",
+    "evaluation_criteria": "Kriteria Evaluasi Psikotes/DISC",
+}
+
+
 def _retrieve_rag_context(cv_data, transformed, position_id):
     query_parts = filter(None, [
         cv_data.get("profile", {}).get("summary", ""),
@@ -155,7 +163,20 @@ def _retrieve_rag_context(cv_data, transformed, position_id):
         results = search_knowledge_base(
             vector, position_id, categories=ALL_KB_CATEGORIES, limit=10
         )
-        return "\n---\n".join(r["payload"].get("text", "") for r in results)
+
+        grouped = {}
+        for r in results:
+            cat = r["payload"].get("category", "")
+            grouped.setdefault(cat, []).append(r["payload"].get("text", ""))
+
+        sections = []
+        for cat in ALL_KB_CATEGORIES:
+            if cat in grouped:
+                label = _CATEGORY_LABELS.get(cat, cat)
+                chunks = "\n".join(grouped[cat])
+                sections.append(f"[{label}]\n{chunks}")
+
+        return "\n\n".join(sections)
     except Exception as e:
         logger.warning("RAG retrieval failed: %s", e)
         return ""

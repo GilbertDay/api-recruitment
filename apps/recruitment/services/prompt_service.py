@@ -49,7 +49,7 @@ Kamu adalah evaluator rekrutmen AI. Nilai kecocokan CV kandidat dengan posisi ya
 
 POSISI: {position_name}
 
-KONTEKS POSISI (job description, kompetensi, persyaratan):
+KONTEKS POSISI:
 {rag_context if rag_context else "(konteks tidak tersedia)"}
 
 CV KANDIDAT:
