@@ -18,8 +18,8 @@ def recommend_alternative_positions(application_id):
     Alternative position recommendation for Not Recommended candidates.
 
     1. Serialize cv_refined → narrative text
-    2. Embed (ephemeral — vector is computed, used for search, then discarded; never stored in Qdrant)
-    3. Qdrant search WITHOUT position_id filter; filter category IN [job_description, competency]
+    2. Embed (ephemeral — vector is computed, used for search, then discarded; never stored)
+    3. pgvector search WITHOUT position_id filter; filter category IN [job_description, competency]
     4. Aggregate similarity per position_id → max (unweighted)
     5. Exclude current application's position
     6. Top-N positions → LLM reasoning
@@ -37,7 +37,7 @@ def recommend_alternative_positions(application_id):
     if not cv_text.strip():
         return []
 
-    # Ephemeral embedding — NOT stored in Qdrant
+    # Ephemeral embedding — NOT stored in DB
     vector = get_embedding(cv_text)
     if not vector:
         return []

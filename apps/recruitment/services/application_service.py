@@ -35,7 +35,7 @@ def process_application(biodata, cv_data):
     6. Update application stage_status
 
     cv_data: structured JSON matching skema LLM output (dikirim FE, bukan diproses ulang).
-    CV bytes tidak pernah di-embed atau di-upsert ke Qdrant.
+    CV bytes tidak pernah di-embed atau di-upsert ke pgvector.
     Returns dict with application_id and screening results.
     """
     position_id = biodata["position_id"]

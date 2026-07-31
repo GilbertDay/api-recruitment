@@ -79,8 +79,8 @@ class KnowledgeBaseContentController(APIView):
 class KnowledgeBaseSyncController(APIView):
     """
     POST /api/knowledge-base/sync
-    From Laravel: receive knowledge base content text → chunk → embed → upsert Qdrant.
-    Updates knowledge_base_contents: sync_status, chunk_count, qdrant_point_ids, last_synced_at.
+    From Laravel: receive knowledge base content text → chunk → embed → upsert pgvector.
+    Updates knowledge_base_contents: sync_status, chunk_count, last_synced_at.
     """
 
     def post(self, request):

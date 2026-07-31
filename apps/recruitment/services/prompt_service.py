@@ -71,6 +71,10 @@ Output HANYA JSON valid (tanpa markdown):
 
 def final_scoring_reasoning_prompt(candidate_summary, position_name, eval_data, recommendation, rag_context):
     """Prompt for final scoring: generate narrative reasoning for final decision."""
+    components = eval_data.get("components", {})
+    disc_type = (components.get("psychotest") or {}).get("disc_type")
+    disc_line = f"Tipe DISC kandidat: {disc_type}" if disc_type else "Tipe DISC kandidat: tidak tersedia"
+
     return f"""
 Kamu adalah evaluator rekrutmen AI. Buat reasoning naratif untuk keputusan final rekrutmen.
 
@@ -79,15 +83,23 @@ POSISI: {position_name}
 PROFIL KANDIDAT:
 {candidate_summary}
 
-HASIL EVALUASI:
+HASIL EVALUASI KOMPONEN:
 {json.dumps(eval_data, ensure_ascii=False, indent=2)}
+
+{disc_line}
 
 KEPUTUSAN FINAL: {recommendation}
 
-KONTEKS KRITERIA EVALUASI:
+KONTEKS KRITERIA POSISI:
 {rag_context if rag_context else "(konteks tidak tersedia)"}
 
-Tugas: Tulis reasoning singkat (3-5 kalimat) yang menjelaskan keputusan "{recommendation}".
+Tugas: Tulis reasoning 6-10 kalimat yang menjelaskan keputusan "{recommendation}" secara menyeluruh. Struktur penjelasan:
+1. Kesesuaian profil kandidat dengan deskripsi pekerjaan dan tanggung jawab posisi.
+2. Kesesuaian kompetensi kandidat dengan kompetensi yang diharapkan.
+3. Pemenuhan persyaratan posisi (pendidikan, pengalaman, keahlian teknis, dll).
+4. Hasil skor komponen (CV, psikotes, teknis) dan apakah masing-masing lolos threshold.
+5. Jika tipe DISC tersedia dan ada konteks kriteria evaluasi psikotes/DISC: analisis kesesuaian tipe DISC kandidat dengan ekspektasi HR untuk posisi ini. Jika salah satu tidak tersedia, lewati poin ini.
+6. Kesimpulan yang menjelaskan mengapa kandidat layak/tidak layak diundang ke Interview HR.
 Kategori yang mungkin: "Highly Recommended" (lolos semua threshold + skor gabungan tinggi), "Recommended" (lolos semua threshold + skor gabungan cukup), "Not Recommended" (gagal minimal satu threshold komponen).
 
 Output HANYA JSON valid (tanpa markdown):

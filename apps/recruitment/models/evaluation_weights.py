@@ -11,7 +11,6 @@ class EvaluationWeight(models.Model):
     psychotest_min_threshold = models.DecimalField(max_digits=5, decimal_places=2, null=True, blank=True)
     technical_min_threshold = models.DecimalField(max_digits=5, decimal_places=2, null=True, blank=True)
     threshold_highly_recommended = models.DecimalField(max_digits=5, decimal_places=2, default=80)
-    qdrant_point_id = models.CharField(max_length=100, null=True, blank=True)
     updated_at = models.DateTimeField()
 
     class Meta:

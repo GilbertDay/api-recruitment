@@ -12,6 +12,7 @@ class FinalResult(models.Model):
     failed_components = models.JSONField(null=True, blank=True)
     ai_final_reasoning = models.TextField()
     component_score_breakdown = models.JSONField()
+    status_active = models.BooleanField(default=True)
     is_overridden = models.BooleanField(default=False)
     overridden_by_hr_id = models.UUIDField(null=True, blank=True)
     override_reason = models.TextField(null=True, blank=True)

@@ -73,6 +73,7 @@ def calculate_final_score(application_id):
             "weight": w_psy,
             "score": float(assessment.psychotest_score),
             "threshold": float(weights.psychotest_min_threshold or 0),
+            "disc_type": assessment.disc_type or None,
         }
     if w_tech > 0:
         if assessment is None or assessment.technical_score is None:
@@ -142,18 +143,35 @@ def calculate_final_score(application_id):
     }
     system_category = category_map.get(recommendation, recommendation)
 
-    FinalResult.objects.using("recruitment").create(
-        id=uuid.uuid4(),
-        application_id=application_id,
-        final_score=final_score,
-        system_category=system_category,
-        final_category=system_category,
-        threshold_failed=bool(failing_components),
-        failed_components=failing_components,
-        ai_final_reasoning=reasoning,
-        component_score_breakdown=component_scores,
-        evaluated_at=timezone.now(),
-    )
+    existing = FinalResult.objects.using("recruitment").filter(application_id=application_id).first()
+    if existing:
+        existing.final_score = final_score
+        existing.system_category = system_category
+        existing.final_category = system_category
+        existing.threshold_failed = bool(failing_components)
+        existing.failed_components = failing_components
+        existing.ai_final_reasoning = reasoning
+        existing.component_score_breakdown = component_scores
+        existing.evaluated_at = timezone.now()
+        existing.status_active = True
+        existing.save(using="recruitment", update_fields=[
+            "final_score", "system_category", "final_category",
+            "threshold_failed", "failed_components", "ai_final_reasoning",
+            "component_score_breakdown", "evaluated_at", "status_active",
+        ])
+    else:
+        FinalResult.objects.using("recruitment").create(
+            id=uuid.uuid4(),
+            application_id=application_id,
+            final_score=final_score,
+            system_category=system_category,
+            final_category=system_category,
+            threshold_failed=bool(failing_components),
+            failed_components=failing_components,
+            ai_final_reasoning=reasoning,
+            component_score_breakdown=component_scores,
+            evaluated_at=timezone.now(),
+        )
 
     application.stage_status = "completed"
     application.save(using="recruitment", update_fields=["stage_status"])
@@ -196,15 +214,33 @@ def _get_position_name(position_id):
         return f"Position {position_id}"
 
 
+_EVAL_CATEGORY_LABELS = {
+    "evaluation_criteria": "Kriteria Evaluasi Psikotes/DISC",
+    "requirement": "Persyaratan Posisi",
+}
+
+
 def _retrieve_eval_context(position_id):
     try:
-        vector = get_embedding("evaluation criteria scoring requirements threshold")
+        vector = get_embedding("evaluation criteria DISC psychotest scoring requirements")
         if not vector:
             return ""
         results = search_knowledge_base(
             vector, position_id, categories=EVAL_CATEGORIES, limit=5
         )
-        return "\n---\n".join(r["payload"].get("text", "") for r in results)
+
+        grouped = {}
+        for r in results:
+            cat = r["payload"].get("category", "")
+            grouped.setdefault(cat, []).append(r["payload"].get("text", ""))
+
+        sections = []
+        for cat in EVAL_CATEGORIES:
+            if cat in grouped:
+                label = _EVAL_CATEGORY_LABELS.get(cat, cat)
+                sections.append(f"[{label}]\n" + "\n".join(grouped[cat]))
+
+        return "\n\n".join(sections)
     except Exception as e:
         logger.warning("RAG eval context retrieval failed: %s", e)
         return ""
